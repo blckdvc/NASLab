@@ -1,6 +1,6 @@
 # Naslab
 
-**Describe the check, get a valid Nessus plugin.** Naslab writes the skeleton of a custom NASL plugin from five questions, tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. It ships 5 templates, 20 checks and 32 explained functions, and sits at 0 % CPU when idle.
+**Describe the check, get a valid Nessus plugin.** Naslab writes the skeleton of a custom NASL plugin from five questions, tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. It ships 5 templates, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
 
 Naslab is a small native Mac app for people who write a custom Nessus plugin a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
 
