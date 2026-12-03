@@ -1,0 +1,146 @@
+import Foundation
+
+/// Invented data shown with the launch argument `-demoData YES`.
+/// In this mode nothing real is read, written, executed or deployed.
+enum DemoData {
+    static let target = "lab-web-01.demo.example"
+    static let defaultSelection = "wrenfield_server_default_page.nasl"
+
+    static var files: [String: String] {
+        func make(_ t: PluginTemplate, _ name: String, _ id: Int, _ risk: String, _ port: Int,
+                  _ synopsis: String, _ description: String, _ solution: String) -> (String, String) {
+            var s = PluginSpec()
+            s.template = t; s.name = name; s.scriptID = id; s.risk = risk; s.port = port
+            s.synopsis = synopsis; s.description = description; s.solution = solution
+            s.author = "demo"; s.family = "Misc."
+            return (s.fileName, t.render(s))
+        }
+        var list = [
+            make(.httpCheck, "Wrenfield Server Default Page", 900_001, "Medium", 8080,
+                 "The remote Wrenfield web server still serves its default page.",
+                 "The Wrenfield installation page is reachable and discloses the product version.",
+                 "Remove the default page or restrict access to it."),
+            make(.tcpBanner, "Larkspur Queue Outdated Banner", 900_002, "High", 6111,
+                 "The remote Larkspur Queue service is outdated.",
+                 "The banner of the Larkspur Queue service shows a version that is no longer supported.",
+                 "Upgrade Larkspur Queue to version 1.4 or later."),
+            make(.sshCommand, "Bluefinch Agent Insecure Option", 900_003, "Medium", 0,
+                 "The Bluefinch agent is configured with an insecure option.",
+                 "The configuration file of the Bluefinch agent enables an option that weakens it.",
+                 "Set insecure_option to no and restart the agent."),
+            make(.windowsRegistry, "Larkspur Desktop Legacy Setting", 900_004, "Low", 0,
+                 "A legacy setting is enabled for Larkspur Desktop.",
+                 "The registry of the remote host enables a legacy setting of Larkspur Desktop.",
+                 "Set the value to 0.")
+        ]
+        list.append(("bluefinch_draft.nasl", draft))
+        return Dictionary(uniqueKeysWithValues: list)
+    }
+
+    /// A deliberately unfinished plugin, to show what the checks report.
+    static let draft = """
+    #
+    # Bluefinch Console Exposed (draft)
+    #
+
+    if (description)
+    {
+      script_id(90002);
+      script_name(english:"Bluefinch Console Exposed");
+
+      script_set_attribute(attribute:"synopsis", value:"The Bluefinch console is exposed.");
+      script_set_attribute(attribute:"risk_factor", value:"medium");
+
+      script_category(ACT_GATHER);
+      script_family(english:"Misc.");
+
+      exit(0);
+    }
+
+    port = 9443;
+    soc = open_sock_tcp(port);
+    if (soc = 0)
+      exit(0);
+
+    banner = recv_line(socket:soc, length:1024);
+    display("banner = ", banner, "\\n");
+    security_warning(port);
+
+    """
+
+    static let runCommand = "$ /Library/Nessus/run/bin/nasl -X -t lab-web-01.demo.example /Users/demo/Plugins/wrenfield_server_default_page.nasl\n"
+
+    static let runOutput = """
+
+    The following URL returned the expected pattern :
+
+      http://lab-web-01.demo.example:8080/
+
+
+    """
+
+    static let failOutput = """
+    wrenfield_server_default_page.nasl(41): syntax error, unexpected '}' near "report"
+    Parse error at or near line 41
+
+    """
+
+    static let deployOutput = """
+    $ /bin/cp /Users/demo/Plugins/wrenfield_server_default_page.nasl /Library/Nessus/run/lib/nessus/plugins/wrenfield_server_default_page.nasl
+    /bin/launchctl unload -w /Library/LaunchDaemons/com.tenablesecurity.nessusd.plist
+    /Library/Nessus/run/sbin/nessusd -R
+    /bin/launchctl load -w /Library/LaunchDaemons/com.tenablesecurity.nessusd.plist
+    Processing the Nessus plugins...
+    [##################################################] 100%
+    All plugins loaded (1sec)
+    -rw-r--r--  1 root  wheel  1611 Mar  3 10:12 /Library/Nessus/run/lib/nessus/plugins/wrenfield_server_default_page.nasl
+
+
+    """
+
+    @MainActor static func applyStage(to state: AppState) {
+        switch Demo.stage {
+        case "running":
+            state.runTitle = L("Test")
+            state.output = "▸ " + L("Exécution du plugin contre %@", target) + "\n" + runCommand
+            state.runState = .running
+        case "done":
+            state.runTitle = L("Test")
+            state.output = "▸ " + L("Exécution du plugin contre %@", target) + "\n" + runCommand + runOutput
+                + "✓ " + L("Le plugin s'est exécuté jusqu'au bout. S'il n'affiche rien ci-dessus, il a jugé que la cible n'était pas concernée.") + "\n"
+            state.runState = .succeeded
+        case "failed":
+            state.runTitle = L("Test")
+            state.output = "▸ " + L("Exécution du plugin contre %@", target) + "\n" + runCommand + failOutput
+                + "\n" + L("Échec (code %d).", 1) + " " + L("nasl signale une erreur de syntaxe : regardez le numéro de ligne indiqué ci-dessus.") + "\n"
+            state.runState = .failed
+        case "deployed":
+            state.runTitle = L("Déploiement")
+            state.output = "▸ " + L("Installation dans Nessus (mot de passe administrateur demandé par macOS)") + "\n" + deployOutput
+                + "✓ " + L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré.") + "\n"
+            state.runState = .succeeded
+        default:
+            break
+        }
+    }
+
+    @MainActor static func simulateRun(on state: AppState) {
+        state.output = "▸ " + L("Exécution du plugin contre %@", target) + "\n" + runCommand
+        state.runState = .running
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            state.output += runOutput + "✓ " + L("Le plugin s'est exécuté jusqu'au bout. S'il n'affiche rien ci-dessus, il a jugé que la cible n'était pas concernée.") + "\n"
+            state.runState = .succeeded
+        }
+    }
+
+    @MainActor static func simulateDeploy(on state: AppState) {
+        state.output = "▸ " + L("Installation dans Nessus (mot de passe administrateur demandé par macOS)") + "\n"
+        state.runState = .running
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            state.output += deployOutput + "✓ " + L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré.") + "\n"
+            state.runState = .succeeded
+        }
+    }
+}

@@ -1,0 +1,332 @@
+import SwiftUI
+
+// MARK: New plugin
+
+struct NewPluginSheet: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var zoom: Zoom
+    @Environment(\.dismiss) private var dismiss
+    @State private var spec = PluginSpec()
+    @State private var didInit = false
+
+    private var idProblem: String? {
+        if !Linter.customIDRange.contains(spec.scriptID) { return L("L'identifiant doit être compris entre 900001 et 999999.") }
+        if let p = state.plugins.first(where: { $0.scriptID == spec.scriptID }) {
+            return L("Cet identifiant est déjà utilisé par « %@ ».", p.name)
+        }
+        return nil
+    }
+
+    var body: some View {
+        let z = zoom.factor
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Nouveau plugin").zfont(17, weight: .semibold)
+                .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 12 * z)
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 6 * z) {
+                    Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                    ForEach(PluginTemplate.allCases) { t in
+                        Button { spec.template = t } label: {
+                            HStack(alignment: .top, spacing: 9 * z) {
+                                Image(systemName: t.symbol).font(.system(size: 15 * z))
+                                    .frame(width: 22 * z).foregroundStyle(spec.template == t ? Color.accentColor : .secondary)
+                                VStack(alignment: .leading, spacing: 2 * z) {
+                                    Text(t.title).zfont(12.5, weight: .semibold)
+                                    Text(t.summary).zfont(11).foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(9 * z)
+                            .background(RoundedRectangle(cornerRadius: 8 * z)
+                                .fill(spec.template == t ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
+                            .overlay(RoundedRectangle(cornerRadius: 8 * z)
+                                .stroke(spec.template == t ? Color.accentColor : .clear, lineWidth: 1.5))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16 * z)
+                .frame(width: 330 * z)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 9 * z) {
+                    Text("2. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                    field(L("Nom"), L("ex. Wrenfield Server Default Page")) { TextField("", text: $spec.name) }
+                    HStack(alignment: .top, spacing: 10 * z) {
+                        field(L("Identifiant"), nil) {
+                            TextField("", value: $spec.scriptID, format: .number.grouping(.never))
+                                .frame(width: 90 * z)
+                        }
+                        field(L("Sévérité"), nil) {
+                            Picker("", selection: $spec.risk) {
+                                ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
+                            }
+                            .labelsHidden().frame(width: 110 * z)
+                        }
+                        if spec.template.usesPort {
+                            field(L("Port"), nil) {
+                                TextField("", value: $spec.port, format: .number.grouping(.never)).frame(width: 70 * z)
+                            }
+                        }
+                    }
+                    if let idProblem {
+                        Text(idProblem).zfont(11).foregroundStyle(.red)
+                    }
+                    field(L("Famille"), nil) { TextField("", text: $spec.family) }
+                    field(L("Résumé"), L("une phrase : ce que le plugin a constaté")) { TextField("", text: $spec.synopsis) }
+                    field(L("Description"), L("pourquoi c'est un problème")) {
+                        TextField("", text: $spec.description, axis: .vertical).lineLimit(2...3)
+                    }
+                    field(L("Solution"), L("ce qu'il faut faire pour corriger")) {
+                        TextField("", text: $spec.solution, axis: .vertical).lineLimit(2...3)
+                    }
+                    Text("Les textes du rapport s'écrivent en anglais dans Nessus. Tout reste modifiable ensuite dans le code.")
+                        .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12.5 * z))
+                .padding(16 * z)
+                .frame(width: 400 * z)
+            }
+            Divider()
+            HStack {
+                Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
+                Spacer()
+                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Créer le plugin") {
+                    state.createPlugin(spec)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(idProblem != nil || spec.name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(14 * z)
+        }
+        .onAppear {
+            guard !didInit else { return }
+            didInit = true
+            spec.scriptID = state.nextFreeID
+            if Demo.enabled {
+                spec.author = "demo"
+                spec.name = "Wrenfield Admin Console Exposed"
+                spec.synopsis = "The Wrenfield admin console is reachable without authentication."
+                spec.description = "Anyone who can reach the web server can open the admin console."
+                spec.solution = "Restrict access to the admin console."
+                spec.port = 8443
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func field<Content: View>(_ label: String, _ hint: String?, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3 * zoom.factor) {
+            HStack(spacing: 6 * zoom.factor) {
+                Text(label).zfont(11.5, weight: .medium)
+                if let hint { Text(hint).zfont(10.5).foregroundStyle(.tertiary) }
+            }
+            content()
+        }
+    }
+}
+
+// MARK: Deploy
+
+struct DeploySheet: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var zoom: Zoom
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage("rebuildOnDeploy", store: NessusSettings.store) private var rebuild = true
+    @AppStorage("runMode", store: NessusSettings.store) private var runMode = "local"
+
+    var body: some View {
+        let z = zoom.factor
+        let settings = NessusSettings.load()
+        let problem = Demo.enabled ? nil : settings.problem()
+        let plan = state.deployPlan()
+        VStack(alignment: .leading, spacing: 12 * z) {
+            HStack(spacing: 10 * z) {
+                Image(systemName: "shippingbox.fill").font(.system(size: 24 * z)).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2 * z) {
+                    Text(L("Déployer « %@ »", state.selection ?? "")).zfont(15, weight: .semibold)
+                    Text(settings.mode == .local ? L("Dans le Nessus installé sur ce Mac")
+                                                 : L("Dans le Nessus de %@", settings.sshHost.isEmpty ? "…" : settings.sshHost))
+                        .zfont(12).foregroundStyle(.secondary)
+                }
+            }
+
+            if state.errorCount > 0 {
+                notice("xmark.circle.fill", .red,
+                       L("Ce plugin contient %d erreur(s). Corrigez-les d'abord : Nessus ne chargerait pas un plugin invalide.", state.errorCount))
+            }
+            if let problem { notice("exclamationmark.triangle.fill", .orange, problem) }
+
+            Toggle(isOn: $rebuild) {
+                VStack(alignment: .leading, spacing: 2 * z) {
+                    Text("Reconstruire la base de plugins et redémarrer Nessus").zfont(12.5)
+                    Text("Nécessaire pour que le plugin apparaisse. Attention : le redémarrage interrompt les scans en cours.")
+                        .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Text("Commandes qui seront exécutées").zfont(11.5, weight: .semibold).foregroundStyle(.secondary)
+            ScrollView {
+                Text(plan.map(\.display).joined(separator: "\n"))
+                    .font(.system(size: 11 * z, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8 * z)
+            }
+            .frame(height: 110 * z)
+            .background(RoundedRectangle(cornerRadius: 6 * z).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 6 * z).stroke(Color(nsColor: .separatorColor)))
+
+            if settings.mode == .local {
+                Text("macOS vous demandera votre mot de passe administrateur : Naslab ne le voit jamais.")
+                    .zfont(11).foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Button("Réglages…") { dismiss(); openSettings() }
+                Spacer()
+                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Déployer") {
+                    dismiss()
+                    state.deploySelected()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(state.errorCount > 0 || problem != nil)
+            }
+        }
+        .padding(20 * z)
+        .frame(width: 560 * z)
+        .id(rebuild.description + runMode)
+    }
+
+    private func notice(_ icon: String, _ color: Color, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8 * zoom.factor) {
+            Image(systemName: icon).foregroundStyle(color).font(.system(size: 13 * zoom.factor))
+            Text(text).zfont(12).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(9 * zoom.factor)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 7 * zoom.factor).fill(color.opacity(0.1)))
+    }
+}
+
+// MARK: Settings
+
+struct SettingsView: View {
+    @EnvironmentObject var zoom: Zoom
+    @EnvironmentObject var state: AppState
+    @AppStorage("runMode", store: NessusSettings.store) private var runMode = "local"
+    @AppStorage("naslPath", store: NessusSettings.store) private var naslPath = ""
+    @AppStorage("pluginsDir", store: NessusSettings.store) private var pluginsDir = ""
+    @AppStorage("nessusdPath", store: NessusSettings.store) private var nessusdPath = ""
+    @AppStorage("sshHost", store: NessusSettings.store) private var sshHost = ""
+    @AppStorage("remoteNasl", store: NessusSettings.store) private var remoteNasl = ""
+    @AppStorage("remotePluginsDir", store: NessusSettings.store) private var remotePluginsDir = ""
+    @AppStorage("remoteNessusd", store: NessusSettings.store) private var remoteNessusd = ""
+    @AppStorage("useSudo", store: NessusSettings.store) private var useSudo = true
+    @AppStorage("trustedMode", store: NessusSettings.store) private var trustedMode = true
+
+    var body: some View {
+        let z = zoom.factor
+        Form {
+            Section {
+                Picker(L("Nessus se trouve"), selection: $runMode) {
+                    Text("sur ce Mac").tag("local")
+                    Text("sur une autre machine (SSH)").tag("ssh")
+                }
+                .pickerStyle(.radioGroup)
+            }
+            if runMode == "local" {
+                Section(L("Nessus sur ce Mac")) {
+                    TextField(L("Programme nasl"), text: $naslPath)
+                    TextField(L("Dossier des plugins"), text: $pluginsDir)
+                    TextField(L("Programme nessusd"), text: $nessusdPath)
+                    status(Demo.enabled || FileManager.default.isExecutableFile(atPath: naslPath),
+                           ok: L("nasl trouvé."), ko: L("nasl introuvable à cet emplacement."))
+                }
+            } else {
+                Section(L("Nessus distant")) {
+                    TextField(L("Hôte SSH"), text: $sshHost, prompt: Text(verbatim: "admin@scanner.example"))
+                    TextField(L("Programme nasl"), text: $remoteNasl)
+                    TextField(L("Dossier des plugins"), text: $remotePluginsDir)
+                    TextField(L("Programme nessusd"), text: $remoteNessusd)
+                    Toggle(L("Utiliser sudo sur la machine distante"), isOn: $useSudo)
+                    Text("La connexion se fait avec votre clé SSH, sans mot de passe : « ssh hôte » doit déjà fonctionner dans le Terminal.")
+                        .zfont(11).foregroundStyle(.secondary)
+                }
+            }
+            Section(L("Test")) {
+                Toggle(L("Exécuter en mode de confiance (nasl -X)"), isOn: $trustedMode)
+                Text("Nécessaire pour qu'un plugin non signé puisse utiliser toutes les fonctions de Nessus, comme les connexions réseau.")
+                    .zfont(11).foregroundStyle(.secondary)
+            }
+            Section(L("Dossier de travail")) {
+                HStack {
+                    Text(state.workspace.path).zfont(11.5, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Choisir…") { state.chooseWorkspace() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .font(.system(size: 12.5 * z))
+        .frame(width: 520 * z, height: 520 * z)
+        .onAppear { _ = NessusSettings.load() }
+    }
+
+    private func status(_ ok: Bool, ok okText: String, ko: String) -> some View {
+        Label {
+            Text(ok ? okText : ko).zfont(11.5)
+        } icon: {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(ok ? .green : .red)
+        }
+    }
+}
+
+// MARK: About
+
+struct AboutView: View {
+    @EnvironmentObject var zoom: Zoom
+    @Environment(\.dismiss) private var dismiss
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    }
+
+    var body: some View {
+        let z = zoom.factor
+        VStack(spacing: 10 * z) {
+            Image(nsImage: appIconImage()).resizable().frame(width: 96 * z, height: 96 * z)
+            Text("Naslab \(version)").zfont(18, weight: .semibold)
+            Text("Écrire, vérifier, tester et déployer des plugins NASL personnalisés pour Nessus.")
+                .zfont(12.5).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("par blckdvc").zfont(12).foregroundStyle(.secondary)
+            Text("Libre et open source — si le cœur vous en dit, offrez-moi quelques tokens :")
+                .zfont(12).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6 * z)
+            Button {
+                if let url = URL(string: "https://paypal.me/lbenh") { NSWorkspace.shared.open(url) }
+            } label: {
+                if let url = Bundle.main.url(forResource: "buy-me-tokens", withExtension: "png"), let img = NSImage(contentsOf: url) {
+                    Image(nsImage: img).resizable().frame(width: 179 * z, height: 40 * z)
+                } else {
+                    Text(verbatim: "Buy me tokens")
+                }
+            }
+            .buttonStyle(.plain)
+            Text("Inclut Sparkle, sous sa propre licence. Naslab est un outil indépendant ; Nessus et NASL appartiennent à leur éditeur.")
+                .zfont(10.5).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4 * z)
+            Button("OK") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4 * z)
+        }
+        .padding(24 * z)
+        .frame(width: 360 * z)
+    }
+}
