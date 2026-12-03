@@ -9,7 +9,7 @@ SPARKLE=.build/artifacts/sparkle/Sparkle/bin
 [ -z "$(git status --porcelain)" ] || { echo "Commit your changes first."; exit 1; }
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Resources/Info.plist
-git commit -am "Release $VERSION"
+git diff --quiet || git commit -am "Release $VERSION"
 ./build.sh "$VERSION"
 
 rm -rf dist && mkdir dist
