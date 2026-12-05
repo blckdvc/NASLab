@@ -3,6 +3,11 @@
 # Usage: tools/screenshot.sh <name> [largest|smallest] [launch arguments…]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# -lt 1 || $1 == *[[:space:]]* ]]; then
+  echo "usage: tools/screenshot.sh <name> [largest|smallest] [launch arguments…]" >&2
+  echo "Pass each argument separately; a name with spaces would save as a stray file in docs/." >&2
+  exit 1
+fi
 name=$1; pick=${2:-largest}; shift; shift || true
 pkill -x NASLab 2>/dev/null || true
 sleep 0.5
