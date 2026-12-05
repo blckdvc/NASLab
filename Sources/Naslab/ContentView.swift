@@ -87,6 +87,11 @@ struct ContentView: View {
                 .disabled(state.selection == nil || state.runState == .running || state.isAudit)
                 .help(state.isAudit ? L("Un fichier d'audit ne s'installe pas dans Nessus : il se téléverse dans une politique de scan.")
                                     : L("Installer le plugin dans Nessus"))
+                Button { state.sheet = .publish } label: {
+                    Label("Publier", systemImage: "icloud.and.arrow.up")
+                }
+                .disabled(state.selection == nil || state.runState == .running)
+                .help("Envoyer à la console Tenable qui gère les scanners")
             }
         }
         .sheet(item: $state.sheet) { kind in
@@ -96,6 +101,7 @@ struct ContentView: View {
                 case .deploy: DeploySheet()
                 case .newAudit: NewAuditSheet(append: false)
                 case .addCheck: NewAuditSheet(append: true)
+                case .publish: PublishSheet()
                 }
             }
             .environmentObject(state)

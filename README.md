@@ -14,6 +14,7 @@ NASLab is a small native Mac app for people who write a custom Nessus plugin or 
 - **Always know the next step**: one sentence above the code says whether to fix, test or deploy.
 - **Test without leaving the app**: runs `nasl` against a target on this Mac or on a remote scanner over SSH, and turns common failures into advice.
 - **Deploy to every scanner in one click**: tick the scanners, read the exact commands before anything runs, get one result line per machine.
+- **Managed scanners too**: build the custom plugin package Tenable Security Center expects and send it through its API; upload audit files to Security Center or Tenable Vulnerability Management.
 - **English and French**, following the language of macOS.
 
 ![NASLab — a plugin with its test result and no problems found](docs/screenshot-main.png)
@@ -24,7 +25,7 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 [![Buy me tokens](docs/buy-me-tokens.png)](https://paypal.me/lbenh)
 
-**Contents**: [Create](#create-a-plugin) · [Audit files](#audit-files) · [Check](#check) · [Understand](#understand) · [Test](#test) · [Deploy](#deploy) · [Settings](#settings) · [Shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Install](#install) · [Build](#build) · [Release](#release) · [Limits](#known-limits) · [Project layout](#project-layout)
+**Contents**: [Create](#create-a-plugin) · [Audit files](#audit-files) · [Check](#check) · [Understand](#understand) · [Test](#test) · [Deploy](#deploy) · [Publish to a console](#publish-to-a-console) · [Settings](#settings) · [Shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Install](#install) · [Build](#build) · [Release](#release) · [Limits](#known-limits) · [Project layout](#project-layout)
 
 ## Create a plugin
 
@@ -134,11 +135,31 @@ The Help tab explains the function under the cursor (signature, what it does, an
 
 ![NASLab — the summary of a deployment to four scanners, one of them unreachable](docs/screenshot-fleet.png)
 
+## Publish to a console
+
+Scanners managed by a Tenable console get their plugins from it: a file copied onto the scanner by hand may be overwritten. **Publish** (⇧⌘P) goes through the console instead.
+
+| What | Tenable Security Center | Tenable Vulnerability Management |
+| --- | --- | --- |
+| Plugins | Builds the custom plugin package and sends it; the console installs it and pushes it to its managed Nessus scanners | Not offered: its documentation describes no import of custom NASL plugins |
+| Audit file | Uploads it and adds it to the audit files of the console | Uploads it and shows the name to reference in a scan configuration |
+
+- **The package**: a `.tar.gz` holding `custom_feed_info.inc` (a `PLUGIN_SET` date two minutes ahead, as the console asks) and `custom_nasl_archive.tar.gz` with the chosen plugins. NASLab writes the archive itself, in plain `ustar` format: Tenable's documentation says an archive made with the `tar` of macOS does not work.
+- **Export the Package…** saves it for a manual import (username › Plugins › Upload Custom Plugins), with no API key needed.
+- **Send** uses the API of the console: file upload, then `customPlugins/active/process` for plugins or `auditFile` for an audit. Plugins with errors cannot be chosen.
+- The address of each console and its API keys are set in Settings; the keys are kept in the macOS keychain and sent only to that console, over HTTPS. A console with an internal certificate must be trusted by macOS: NASLab does not skip certificate checks.
+- In Security Center the family of each plugin must be an existing family, and the account must be an administrator or Security Manager.
+- For Tenable Vulnerability Management, NASLab does not modify any scan: it uploads the file and shows the `audits.custom.add` lines to put in the scan configuration.
+- `build/NASLab.app/Contents/MacOS/NASLab --make-package out.tar.gz a.nasl b.nasl` builds the package from a terminal.
+
+![NASLab — choosing the plugins to publish to Tenable Security Center](docs/screenshot-publish.png)
+
 ## Settings
 
 - Where Nessus is: on this Mac (paths of `nasl`, the plugins folder and `nessusd`) or on another machine (SSH host, remote paths, sudo or not).
 - Trusted mode (`nasl -X`), needed for unsigned plugins that use the network.
 - The other scanners that receive plugins on deployment, with their remote paths.
+- Tenable consoles: the address and API keys of Security Center and Vulnerability Management (keys stored in the keychain).
 - AI generation: the Claude API key (stored in the keychain) and the model.
 - The working folder.
 
@@ -155,6 +176,7 @@ The Help tab explains the function under the cursor (signature, what it does, an
 | ⌘R | Test the plugin against the target |
 | ⌘. | Stop the running command |
 | ⇧⌘D | Deploy to Nessus |
+| ⇧⌘P | Publish to a console |
 | ⌘⌫ | Move the plugin to the Trash |
 | ⌘1 / ⌘2 / ⌘3 | Show the checks / the help / the outline |
 | ⌘F | Find in the code |
@@ -205,6 +227,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 - The generated plugins use functions and audit messages of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`, `ver_compare`…) whose names can vary between Nessus versions. Their names, arguments and audit messages were compared with a public 2017 copy of the Nessus libraries, and they pass NASLab's own checks, but they have not been run by `nasl`.
 - AI generation depends on an outside service and on your API key; its output is reviewed by the static checks only and may call functions that your Nessus version does not have. It has been checked in demo mode, not yet against the live API.
 - Audit files: the checks know the tags and the most common Unix and Windows types, from Tenable's compliance reference; other platforms (network devices, databases, cloud) are edited and structure-checked but their fields are not verified. The generated checks have not been run in a compliance scan. NASLab does not download audits from tenable.com.
+- Publishing to a console follows Tenable's API documentation but has not been run against a real Security Center or Vulnerability Management: the package format was checked with standard tools only, and the fields of the audit file request may need adjusting to your console version.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
@@ -222,6 +245,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 | `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin generators and function reference |
 | `Sources/Naslab/AIGenerator.swift` | Plugin generation from a description with the Claude API, API key in the keychain |
 | `Sources/Naslab/Audit.swift` | Audit files: parser, checks, outline, check generators, help |
+| `Sources/Naslab/Console.swift`, `PublishSheet.swift` | Security Center package, console APIs, publish sheet |
 | `Sources/Naslab/Engine.swift` | Test and deployment commands, local or over SSH |
 | `Sources/Naslab/AppState.swift` | Working folder, editing, autosave |
 | `Sources/Naslab/DemoData.swift` | Invented data for demo mode |

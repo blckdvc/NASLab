@@ -48,6 +48,21 @@ struct NaslabApp: App {
     /// runs the checks on the result and exits: 0 when all are clean. With a folder, the plugins are written there.
     init() {
         let args = CommandLine.arguments
+        // `NASLab --make-package out.tar.gz a.nasl b.nasl` builds the Security Center custom plugin package.
+        if let i = args.firstIndex(of: "--make-package"), i + 2 < args.count {
+            let files = args[(i + 2)...].compactMap { path -> (name: String, source: String)? in
+                let url = URL(fileURLWithPath: path)
+                return AppState.read(url).map { (url.lastPathComponent, $0) }
+            }
+            do {
+                try Console.pluginPackage(files).write(to: URL(fileURLWithPath: args[i + 1]))
+                print("\(files.count) plugins")
+                exit(0)
+            } catch {
+                print(error.localizedDescription)
+                exit(1)
+            }
+        }
         // `NASLab --check-audit file.audit` runs the checks on an audit file and prints what they find.
         if let i = args.firstIndex(of: "--check-audit"), i + 1 < args.count {
             guard let source = AppState.read(URL(fileURLWithPath: args[i + 1])) else { print("Cannot read the file."); exit(2) }
@@ -205,6 +220,9 @@ struct AppCommands: Commands {
             Button("Déployer dans Nessus…") { state.sheet = .deploy }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(state.selection == nil || state.runState == .running || state.isAudit)
+            Button("Publier sur une console…") { state.sheet = .publish }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(state.selection == nil || state.runState == .running)
             Divider()
             Button("Afficher dans le Finder") { state.revealSelected() }
                 .disabled(state.selection == nil)

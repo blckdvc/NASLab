@@ -16,7 +16,7 @@ struct PluginFile: Identifiable, Hashable {
 enum RunState { case idle, running, succeeded, failed }
 enum InspectorTab: String { case checks, outline, help }
 enum SheetKind: String, Identifiable {
-    case newPlugin, deploy, newAudit, addCheck
+    case newPlugin, deploy, newAudit, addCheck, publish
     var id: String { rawValue }
 }
 
@@ -267,6 +267,13 @@ final class AppState: ObservableObject {
             plugins[i].errors = errorCount
             plugins[i].warnings = warningCount
         }
+    }
+
+    /// The current text of a file of the working folder.
+    func source(of name: String) -> String? {
+        if name == selection { return text }
+        if Demo.enabled { return demoFiles[name] }
+        return AppState.read(workspace.appendingPathComponent(name))
     }
 
     func flushSave() {

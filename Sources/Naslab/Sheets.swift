@@ -603,6 +603,10 @@ struct SettingsView: View {
     @AppStorage("trustedMode", store: NessusSettings.store) private var trustedMode = true
     @AppStorage("scannerHosts", store: NessusSettings.store) private var scannerHosts = ""
     @AppStorage("aiModel") private var aiModel = ""
+    @AppStorage("scURL", store: NessusSettings.store) private var scURL = ""
+    @AppStorage("tvmURL", store: NessusSettings.store) private var tvmURL = ""
+    @State private var consoleDrafts: [String: String] = [:]
+    @State private var consoleRefresh = 0
     @State private var keyDraft = ""
     @State private var hasKey = APIKeyStore.hasKey
 
@@ -653,6 +657,15 @@ struct SettingsView: View {
                 Text("Nécessaire pour qu'un plugin non signé puisse utiliser toutes les fonctions de Nessus, comme les connexions réseau.")
                     .zfont(11).foregroundStyle(.secondary)
             }
+            Section(L("Consoles Tenable")) {
+                Text("Pour publier sur des scanners gérés. Les clés d'API se créent dans la console ; elles sont gardées dans le trousseau de macOS et ne sont envoyées qu'à cette console, en HTTPS.")
+                    .zfont(11).foregroundStyle(.secondary)
+                TextField(L("Adresse de Security Center"), text: $scURL, prompt: Text(verbatim: "https://sc.example.com"))
+                consoleKeys(.securityCenter)
+                TextField(L("Adresse de Vulnerability Management"), text: $tvmURL, prompt: Text(verbatim: ConsoleKind.cloudURL))
+                consoleKeys(.vulnerabilityManagement)
+            }
+            .id(consoleRefresh)
             Section(L("Génération par IA")) {
                 if hasKey {
                     HStack {
@@ -688,6 +701,39 @@ struct SettingsView: View {
         .font(.system(size: 12.5 * z))
         .frame(width: 520 * z, height: 640 * z)
         .onAppear { _ = NessusSettings.load() }
+    }
+
+    @ViewBuilder
+    private func consoleKeys(_ kind: ConsoleKind) -> some View {
+        if kind.hasKeys {
+            HStack {
+                status(true, ok: L("Clés d'API enregistrées dans le trousseau."), ko: "")
+                Spacer()
+                Button("Supprimer les clés") {
+                    Keychain.delete(kind.accessAccount)
+                    Keychain.delete(kind.secretAccount)
+                    consoleRefresh += 1
+                }
+                .disabled(Demo.enabled)
+            }
+        } else {
+            HStack {
+                SecureField(L("Clé d'accès"), text: draft(kind.accessAccount))
+                SecureField(L("Clé secrète"), text: draft(kind.secretAccount))
+                Button("Enregistrer") {
+                    Keychain.save(kind.accessAccount, consoleDrafts[kind.accessAccount] ?? "")
+                    Keychain.save(kind.secretAccount, consoleDrafts[kind.secretAccount] ?? "")
+                    consoleDrafts[kind.accessAccount] = nil
+                    consoleDrafts[kind.secretAccount] = nil
+                    consoleRefresh += 1
+                }
+                .disabled((consoleDrafts[kind.accessAccount] ?? "").isEmpty || (consoleDrafts[kind.secretAccount] ?? "").isEmpty)
+            }
+        }
+    }
+
+    private func draft(_ key: String) -> Binding<String> {
+        Binding(get: { consoleDrafts[key] ?? "" }, set: { consoleDrafts[key] = $0 })
     }
 
     private func status(_ ok: Bool, ok okText: String, ko: String) -> some View {
