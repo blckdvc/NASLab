@@ -18,16 +18,18 @@ struct ContentView: View {
                 } else {
                     GuideStrip()
                     Divider()
-                    CodeEditor(text: $state.text, fontSize: 12.5 * z, issues: state.issues, jump: state.jump,
+                    CodeEditor(text: $state.text, fontSize: 12.5 * z, kind: state.selectedKind, issues: state.issues, jump: state.jump,
                                onChange: { state.textChanged() },
                                onWord: { word in
                                    // A demo launch that pins a help entry keeps it on screen.
                                    if Demo.enabled, UserDefaults.standard.string(forKey: "demoHelpWord") != nil { return }
                                    state.helpWord = word
                                })
-                    Divider()
-                    OutputPanel()
-                        .frame(height: 190 * z)
+                    if !state.isAudit {
+                        Divider()
+                        OutputPanel()
+                            .frame(height: 190 * z)
+                    }
                 }
             }
             .frame(minWidth: 380 * z, maxWidth: .infinity)
@@ -42,10 +44,23 @@ struct ContentView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { Spacer() }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { state.sheet = .newPlugin } label: {
-                    Label("Nouveau plugin", systemImage: "plus")
+                Menu {
+                    Button("Nouveau plugin…") { state.sheet = .newPlugin }
+                    Button("Nouveau fichier d'audit…") { state.sheet = .newAudit }
+                    Divider()
+                    Button("Importer un fichier…") { state.importFiles() }
+                } label: {
+                    Label("Nouveau", systemImage: "plus")
+                } primaryAction: {
+                    state.sheet = .newPlugin
                 }
-                .help("Créer un plugin à partir d'un modèle")
+                .help("Créer un plugin ou un fichier d'audit, ou importer un fichier existant")
+                if state.isAudit {
+                    Button { state.sheet = .addCheck } label: {
+                        Label("Ajouter un contrôle", systemImage: "text.badge.plus")
+                    }
+                    .help("Ajouter un contrôle à ce fichier d'audit")
+                }
                 Button { state.revealSelected() } label: {
                     Label("Afficher dans le Finder", systemImage: "folder")
                 }
@@ -62,14 +77,16 @@ struct ContentView: View {
                         .help("Arrêter la commande en cours")
                 } else {
                     Button { state.runSelected() } label: { Label("Tester", systemImage: "play.fill") }
-                        .disabled(state.selection == nil)
-                        .help("Exécuter le plugin contre la cible avec nasl")
+                        .disabled(state.selection == nil || state.isAudit)
+                        .help(state.isAudit ? L("Un fichier d'audit ne se teste pas avec nasl : il se téléverse dans une politique de scan.")
+                                            : L("Exécuter le plugin contre la cible avec nasl"))
                 }
                 Button { state.sheet = .deploy } label: {
                     Label("Déployer", systemImage: "shippingbox")
                 }
-                .disabled(state.selection == nil || state.runState == .running)
-                .help("Installer le plugin dans Nessus")
+                .disabled(state.selection == nil || state.runState == .running || state.isAudit)
+                .help(state.isAudit ? L("Un fichier d'audit ne s'installe pas dans Nessus : il se téléverse dans une politique de scan.")
+                                    : L("Installer le plugin dans Nessus"))
             }
         }
         .sheet(item: $state.sheet) { kind in
@@ -77,6 +94,8 @@ struct ContentView: View {
                 switch kind {
                 case .newPlugin: NewPluginSheet()
                 case .deploy: DeploySheet()
+                case .newAudit: NewAuditSheet(append: false)
+                case .addCheck: NewAuditSheet(append: true)
                 }
             }
             .environmentObject(state)
@@ -132,8 +151,8 @@ struct Sidebar: View {
                     HStack(spacing: 8 * z) {
                         StatusDot(errors: p.errors, warnings: p.warnings)
                         VStack(alignment: .leading, spacing: 2 * z) {
-                            Text(p.title ?? p.name).zfont(12.5).lineLimit(1)
-                            Text(p.scriptID.map { "\($0) · \(p.name)" } ?? p.name)
+                            Text(p.title ?? p.name).zfont(12.5).lineLimit(1).truncationMode(.middle)
+                            Text(p.detail ?? p.scriptID.map { "\($0) · \(p.name)" } ?? p.name)
                                 .zfont(10.5).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
                     }
@@ -145,7 +164,9 @@ struct Sidebar: View {
 
             Divider()
             HStack(spacing: 6 * z) {
-                Text(state.plugins.count == 1
+                Text(state.plugins.contains { $0.kind == .audit }
+                     ? L("%d fichiers · %@", state.plugins.count, formatBytes(state.totalSize))
+                     : state.plugins.count == 1
                      ? L("1 plugin · %@", formatBytes(state.totalSize))
                      : L("%d plugins · %@", state.plugins.count, formatBytes(state.totalSize)))
                     .zfont(11).foregroundStyle(.secondary)
@@ -184,14 +205,22 @@ struct EmptyState: View {
         let z = zoom.factor
         VStack(spacing: 14 * z) {
             Image(systemName: "doc.badge.plus").font(.system(size: 44 * z)).foregroundStyle(.secondary)
-            Text("Aucun plugin pour l'instant").zfont(18, weight: .semibold)
-            Text("Créez votre premier plugin à partir d'un modèle : NASLab remplit la description, choisit un identifiant libre et vous laisse le test à adapter.")
+            Text("Aucun fichier pour l'instant").zfont(18, weight: .semibold)
+            Text("Créez un plugin NASL ou un fichier d'audit de conformité à partir de quelques réponses, ou importez un fichier existant pour le modifier.")
                 .zfont(13).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420 * z)
-            Button { state.sheet = .newPlugin } label: {
-                Text("Nouveau plugin…").zfont(13)
+            HStack(spacing: 10 * z) {
+                Button { state.sheet = .newPlugin } label: {
+                    Text("Nouveau plugin…").zfont(13)
+                }
+                .keyboardShortcut(.defaultAction)
+                Button { state.sheet = .newAudit } label: {
+                    Text("Nouveau fichier d'audit…").zfont(13)
+                }
+                Button { state.importFiles() } label: {
+                    Text("Importer un fichier…").zfont(13)
+                }
             }
             .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
             Text(L("Dossier des plugins : %@", state.workspace.path))
                 .zfont(11).foregroundStyle(.tertiary).textSelection(.enabled)
         }
@@ -208,6 +237,19 @@ struct GuideStrip: View {
     @EnvironmentObject var zoom: Zoom
 
     private var message: (String, String, Color) {
+        if state.isAudit {
+            if state.errorCount > 0 {
+                return ("xmark.circle.fill",
+                        state.errorCount == 1 ? L("1 erreur à corriger : Nessus refuserait ce fichier d'audit.")
+                                              : L("%d erreurs à corriger : Nessus refuserait ce fichier d'audit.", state.errorCount), .red)
+            }
+            if state.warningCount > 0 {
+                return ("exclamationmark.triangle.fill",
+                        L("Le fichier d'audit est lisible, avec %d point(s) à vérifier.", state.warningCount), .orange)
+            }
+            return ("checkmark.circle.fill",
+                    L("Aucun problème détecté. Étape suivante : téléverser le fichier dans une politique de scan Nessus, onglet Compliance."), .green)
+        }
         if state.errorCount > 0 {
             return ("xmark.circle.fill",
                     state.errorCount == 1 ? L("1 erreur à corriger avant de tester le plugin.")
@@ -310,6 +352,7 @@ struct Inspector: View {
         VStack(spacing: 0) {
             Picker("", selection: $state.inspectorTab) {
                 Text(state.issues.isEmpty ? L("Vérifications") : L("Vérifications (%d)", state.issues.count)).tag(InspectorTab.checks)
+                if state.isAudit { Text("Sommaire").tag(InspectorTab.outline) }
                 Text("Aide").tag(InspectorTab.help)
             }
             .pickerStyle(.segmented)
@@ -318,7 +361,11 @@ struct Inspector: View {
             Divider()
             ScrollView {
                 Group {
-                    if state.inspectorTab == .checks { ChecksList() } else { HelpPane() }
+                    switch state.inspectorTab {
+                    case .checks: ChecksList()
+                    case .outline: OutlineList()
+                    case .help: HelpPane()
+                    }
                 }
                 .padding(12 * z)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -338,7 +385,9 @@ struct ChecksList: View {
             VStack(spacing: 10 * z) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 34 * z)).foregroundStyle(.green)
                 Text("Aucun problème").zfont(14, weight: .semibold)
-                Text("La description est complète et la structure du plugin est correcte. Ces vérifications ne remplacent pas un test réel contre une cible.")
+                Text(state.isAudit
+                     ? L("Les balises sont équilibrées et chaque contrôle a les champs attendus. Ces vérifications ne remplacent pas un scan de conformité réel.")
+                     : L("La description est complète et la structure du plugin est correcte. Ces vérifications ne remplacent pas un test réel contre une cible."))
                     .zfont(12).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -372,6 +421,46 @@ struct ChecksList: View {
     }
 }
 
+/// The checks of an audit file, in order; a click goes to the check.
+struct OutlineList: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var zoom: Zoom
+    @State private var filter = ""
+
+    var body: some View {
+        let z = zoom.factor
+        let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        let shown = f.isEmpty ? state.outline : state.outline.filter { $0.title.lowercased().contains(f) || $0.type.lowercased().contains(f) }
+        VStack(alignment: .leading, spacing: 8 * z) {
+            if state.outline.count > 8 {
+                TextField(L("Filtrer les contrôles"), text: $filter)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 12 * z))
+            }
+            if state.outline.isEmpty {
+                Text("Ce fichier ne contient encore aucun contrôle. Utilisez « Ajouter un contrôle » dans la barre d'outils.")
+                    .zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            LazyVStack(alignment: .leading, spacing: 5 * z) {
+                ForEach(shown) { e in
+                    Button { state.jumpTo(line: e.line) } label: {
+                        VStack(alignment: .leading, spacing: 2 * z) {
+                            Text(e.title).zfont(12).multilineTextAlignment(.leading).lineLimit(2)
+                            Text(verbatim: e.type.isEmpty ? "—" : e.type).zfont(10, design: .monospaced).foregroundStyle(.secondary)
+                        }
+                        .padding(.leading, CGFloat(e.depth) * 10 * z)
+                        .padding(.horizontal, 8 * z).padding(.vertical, 5 * z)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6 * z).fill(Color(nsColor: .controlBackgroundColor)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("Ligne %d", e.line))
+                }
+            }
+        }
+    }
+}
+
 struct HelpPane: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var zoom: Zoom
@@ -379,7 +468,7 @@ struct HelpPane: View {
     var body: some View {
         let z = zoom.factor
         VStack(alignment: .leading, spacing: 14 * z) {
-            if let word = state.helpWord, let e = Help.byName[word] {
+            if let word = state.helpWord, let e = state.isAudit ? AuditHelp.byName[word] : Help.byName[word] {
                 VStack(alignment: .leading, spacing: 6 * z) {
                     Text(e.name).zfont(15, weight: .bold, design: .monospaced)
                     Text(e.signature).zfont(11.5, design: .monospaced).foregroundStyle(.secondary)
@@ -393,7 +482,8 @@ struct HelpPane: View {
                 }
             } else {
                 Label {
-                    Text("Placez le curseur sur une fonction du code pour lire ce qu'elle fait.").zfont(12)
+                    Text(state.isAudit ? L("Placez le curseur sur une balise, un champ ou un type pour lire ce qu'il fait.")
+                                       : L("Placez le curseur sur une fonction du code pour lire ce qu'elle fait.")).zfont(12)
                 } icon: {
                     Image(systemName: "cursorarrow.rays").font(.system(size: 13 * z))
                 }
@@ -401,8 +491,8 @@ struct HelpPane: View {
             }
 
             Divider()
-            Text("Anatomie d'un plugin").zfont(13, weight: .semibold)
-            ForEach(Help.anatomy, id: \.0) { title, text in
+            Text(state.isAudit ? L("Anatomie d'un fichier d'audit") : L("Anatomie d'un plugin")).zfont(13, weight: .semibold)
+            ForEach(state.isAudit ? AuditHelp.anatomy : Help.anatomy, id: \.0) { title, text in
                 VStack(alignment: .leading, spacing: 2 * z) {
                     Text(title).zfont(12, weight: .semibold)
                     Text(text).zfont(11.5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -410,8 +500,8 @@ struct HelpPane: View {
             }
 
             Divider()
-            Text("Les opérateurs qui surprennent").zfont(13, weight: .semibold)
-            ForEach(Help.operators, id: \.0) { op, text in
+            Text(state.isAudit ? L("Écrire les valeurs") : L("Les opérateurs qui surprennent")).zfont(13, weight: .semibold)
+            ForEach(state.isAudit ? AuditHelp.notes : Help.operators, id: \.0) { op, text in
                 VStack(alignment: .leading, spacing: 1 * z) {
                     Text(op).zfont(11.5, design: .monospaced)
                     Text(text).zfont(11.5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

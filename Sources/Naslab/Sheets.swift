@@ -316,6 +316,168 @@ struct NewPluginSheet: View {
     }
 }
 
+// MARK: New audit file, new check
+
+/// Creates an audit file from a first check, or adds a check to the audit file being edited.
+struct NewAuditSheet: View {
+    let append: Bool
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var zoom: Zoom
+    @Environment(\.dismiss) private var dismiss
+    @State private var spec = AuditSpec()
+    @State private var platform: String?
+    @State private var didInit = false
+
+    private var templates: [AuditTemplate] {
+        AuditTemplate.allCases.filter { platform == nil || $0.platform == platform }
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { spec.values[key] ?? "" }, set: { spec.values[key] = $0 })
+    }
+
+    var body: some View {
+        let z = zoom.factor
+        let auto = spec.template.defaultTexts(spec)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(append ? L("Ajouter un contrôle") : L("Nouveau fichier d'audit")).zfont(17, weight: .semibold)
+                .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 12 * z)
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5 * z) {
+                        Text(append ? L("1. Que doit vérifier le contrôle ?") : L("1. Que doit vérifier le premier contrôle ?"))
+                            .zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                        ForEach(["Unix", "Windows"], id: \.self) { p in
+                            if platform == nil || platform == p {
+                                Text(p == "Unix" ? L("Linux et Unix") : L("Windows")).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
+                                    .textCase(.uppercase).padding(.top, 7 * z)
+                                ForEach(AuditTemplate.allCases.filter { $0.platform == p }) { t in row(t) }
+                            }
+                        }
+                        if templates.isEmpty {
+                            Text("NASLab ne propose pas encore de contrôle pour ce type de fichier d'audit. Écrivez-le dans le code, avec l'aide de l'onglet Aide.")
+                                .zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 8 * z)
+                        }
+                    }
+                    .padding(16 * z)
+                }
+                .frame(width: 300 * z)
+
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 9 * z) {
+                        Text(spec.template.summary).zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if !append {
+                            field(L("Nom du fichier d'audit"), L("obligatoire")) {
+                                TextField("", text: $spec.title, prompt: Text(verbatim: "Larkspur Linux baseline"))
+                            }
+                        }
+                        Text("2. Les détails du contrôle").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
+                        ForEach(spec.template.fields) { f in
+                            field(f.label, f.hint.isEmpty ? nil : f.hint) {
+                                if f.options.isEmpty {
+                                    TextField("", text: binding(f.key), prompt: Text(verbatim: f.fallback))
+                                        .font(.system(size: 12 * z, design: .monospaced))
+                                        .frame(maxWidth: f.short ? 110 * z : .infinity)
+                                } else {
+                                    Picker("", selection: Binding(
+                                        get: { spec.values[f.key] ?? f.options[0].0 },
+                                        set: { spec.values[f.key] = $0 })) {
+                                        ForEach(f.options, id: \.0) { Text($0.1).tag($0.0) }
+                                    }
+                                    .labelsHidden().frame(maxWidth: 240 * z, alignment: .leading)
+                                }
+                            }
+                        }
+                        Text("3. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 6 * z)
+                        field(L("Titre du contrôle"), nil) {
+                            TextField("", text: $spec.description, prompt: Text(verbatim: auto.description), axis: .vertical).lineLimit(1...2)
+                        }
+                        field(L("Explication"), nil) {
+                            TextField("", text: $spec.info, prompt: Text(verbatim: auto.info), axis: .vertical).lineLimit(2...3)
+                        }
+                        field(L("Solution"), nil) {
+                            TextField("", text: $spec.solution, prompt: Text(verbatim: auto.solution), axis: .vertical).lineLimit(1...2)
+                        }
+                        Text("Laissez un champ vide pour garder la proposition en gris. Le titre de chaque contrôle doit être unique dans le fichier.")
+                            .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5 * z))
+                    .padding(16 * z)
+                }
+                .frame(width: 450 * z)
+            }
+            .frame(height: 520 * z)
+            Divider()
+            HStack {
+                Text(append ? L("Ajouté à la fin de %@", state.selection ?? "") : L("Fichier : %@", spec.fileName))
+                    .zfont(11, design: .monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(append ? L("Ajouter le contrôle") : L("Créer le fichier d'audit")) {
+                    if append { state.addCheck(spec) } else { state.createAudit(spec) }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(templates.isEmpty || (!append && spec.title.trimmingCharacters(in: .whitespaces).isEmpty))
+            }
+            .padding(14 * z)
+        }
+        .onAppear {
+            guard !didInit else { return }
+            didInit = true
+            if append {
+                platform = state.auditPlatform ?? "Unix"
+                if let first = templates.first { spec.template = first }
+            }
+            if Demo.enabled && !append {
+                spec.title = "Larkspur Linux baseline"
+                spec.template = .fileContent
+                spec.values = ["file": "/etc/larkspur/console.conf", "regex": "^[\\s]*bind_address[\\s]*=",
+                               "expect": "^[\\s]*bind_address[\\s]*=[\\s]*127\\.0\\.0\\.1[\\s]*$"]
+                spec.description = "Ensure the Larkspur console only listens on the local address"
+            }
+        }
+    }
+
+    private func row(_ t: AuditTemplate) -> some View {
+        let z = zoom.factor
+        let on = spec.template == t
+        return Button {
+            spec.template = t
+            spec.values = [:]
+        } label: {
+            HStack(spacing: 9 * z) {
+                Image(systemName: t.symbol).font(.system(size: 14 * z))
+                    .frame(width: 22 * z).foregroundStyle(on ? Color.accentColor : .secondary)
+                Text(t.title).zfont(12.5, weight: on ? .semibold : .regular)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9 * z).padding(.vertical, 6 * z)
+            .background(RoundedRectangle(cornerRadius: 7 * z)
+                .fill(on ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7 * z).stroke(on ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(t.summary)
+    }
+
+    @ViewBuilder
+    private func field<Content: View>(_ label: String, _ hint: String?, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3 * zoom.factor) {
+            HStack(spacing: 6 * zoom.factor) {
+                Text(label).zfont(11.5, weight: .medium)
+                if let hint { Text(hint).zfont(10.5).foregroundStyle(.tertiary) }
+            }
+            content()
+        }
+    }
+}
+
 // MARK: Deploy
 
 struct DeploySheet: View {

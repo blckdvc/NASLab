@@ -7,13 +7,16 @@ struct PluginFile: Identifiable, Hashable {
     var warnings: Int
     var scriptID: Int?
     var title: String?
+    /// For an audit file: its platform and number of checks.
+    var detail: String?
     var id: String { name }
+    var kind: FileKind { FileKind.of(name) }
 }
 
 enum RunState { case idle, running, succeeded, failed }
-enum InspectorTab: String { case checks, help }
+enum InspectorTab: String { case checks, outline, help }
 enum SheetKind: String, Identifiable {
-    case newPlugin, deploy
+    case newPlugin, deploy, newAudit, addCheck
     var id: String { rawValue }
 }
 
@@ -38,6 +41,9 @@ final class AppState: ObservableObject {
     @Published var selection: String?
     @Published var text = ""
     @Published var issues: [LintIssue] = []
+    /// The checks of the audit file being edited.
+    @Published var outline: [AuditEntry] = []
+    private var lintTask: Task<Void, Never>?
     @Published var output = ""
     @Published var runState: RunState = .idle
     @Published var runTitle = ""
@@ -60,6 +66,8 @@ final class AppState: ObservableObject {
 
     var totalSize: Int { plugins.reduce(0) { $0 + $1.size } }
     var selectedPlugin: PluginFile? { plugins.first { $0.name == selection } }
+    var selectedKind: FileKind { FileKind.of(selection ?? "") }
+    var isAudit: Bool { selection != nil && selectedKind == .audit }
     var selectedURL: URL? { selection.map { workspace.appendingPathComponent($0) } }
     var errorCount: Int { issues.filter { $0.severity == .error }.count }
     var warningCount: Int { issues.filter { $0.severity == .warning }.count }
@@ -157,18 +165,35 @@ final class AppState: ObservableObject {
     nonisolated private static func scan(dir: URL, selected: String?) -> ([PluginFile], String?) {
         let fm = FileManager.default
         let names = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
-            .filter { $0.hasSuffix(".nasl") }
+            .filter { $0.hasSuffix(".nasl") || $0.lowercased().hasSuffix(".audit") }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         var sources: [(String, String)] = []
         for n in names {
-            if let s = try? String(contentsOf: dir.appendingPathComponent(n), encoding: .utf8) { sources.append((n, s)) }
+            if let s = read(dir.appendingPathComponent(n)) { sources.append((n, s)) }
         }
         return (summarize(sources), sources.first { $0.0 == selected }?.1)
     }
 
+    /// Reads a file as UTF-8, or as Latin-1 for older audit files.
+    nonisolated static func read(_ url: URL) -> String? {
+        (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+    }
+
+    nonisolated static func auditDetail(_ parse: AuditParse) -> String {
+        let n = parse.entries.count
+        return (parse.platform ?? "Audit") + " · " + (n == 1 ? L("1 contrôle") : L("%d contrôles", n))
+    }
+
     nonisolated private static func summarize(_ sources: [(String, String)]) -> [PluginFile] {
-        let first = sources.map { ($0.0, $0.1, Linter.lint($0.1)) }
+        let first = sources.map { ($0.0, $0.1, FileKind.of($0.0) == .audit ? LintResult() : Linter.lint($0.1)) }
         return first.map { name, src, res in
+            if FileKind.of(name) == .audit {
+                let parse = Audit.parse(src, spans: false)
+                return PluginFile(name: name, size: src.utf8.count,
+                                  errors: parse.issues.filter { $0.severity == .error }.count,
+                                  warnings: parse.issues.filter { $0.severity == .warning }.count,
+                                  scriptID: nil, title: nil, detail: auditDetail(parse))
+            }
             var others: [Int: String] = [:]
             for (n, _, r) in first where n != name { if let id = r.scriptID { others[id] = n } }
             let final = res.scriptID.flatMap { others[$0] } == nil ? res : Linter.lint(src, otherIDs: others)
@@ -198,11 +223,12 @@ final class AppState: ObservableObject {
         guard name != selection else { return }
         flushSave()
         selection = name
-        guard let name else { text = ""; issues = []; return }
+        guard let name else { text = ""; issues = []; outline = []; return }
+        if inspectorTab == .outline, FileKind.of(name) != .audit { inspectorTab = .checks }
         if Demo.enabled {
             text = demoFiles[name] ?? ""
         } else {
-            text = (try? String(contentsOf: workspace.appendingPathComponent(name), encoding: .utf8)) ?? ""
+            text = AppState.read(workspace.appendingPathComponent(name)) ?? ""
         }
         lastSaved = text
         relint()
@@ -210,7 +236,16 @@ final class AppState: ObservableObject {
 
     /// Called by the editor after each change.
     func textChanged() {
-        relint()
+        // A large audit file is checked once typing pauses.
+        if text.utf16.count > 120_000 {
+            lintTask?.cancel()
+            lintTask = Task {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if !Task.isCancelled { self.relint() }
+            }
+        } else {
+            relint()
+        }
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -219,7 +254,15 @@ final class AppState: ObservableObject {
     }
 
     func relint() {
-        issues = Linter.lint(text, otherIDs: otherIDs()).issues
+        if isAudit {
+            let parse = Audit.parse(text, spans: false)
+            issues = parse.issues
+            outline = parse.entries
+            if let i = plugins.firstIndex(where: { $0.name == selection }) { plugins[i].detail = AppState.auditDetail(parse) }
+        } else {
+            issues = Linter.lint(text, otherIDs: otherIDs()).issues
+            outline = []
+        }
         if let i = plugins.firstIndex(where: { $0.name == selection }) {
             plugins[i].errors = errorCount
             plugins[i].warnings = warningCount
@@ -254,11 +297,68 @@ final class AppState: ObservableObject {
         addPlugin(fileName: spec.fileName, source: source)
     }
 
+    /// Creates an audit file with a first check.
+    func createAudit(_ spec: AuditSpec) {
+        let title = spec.title.trimmingCharacters(in: .whitespaces)
+        addPlugin(fileName: spec.fileName,
+                  source: Audit.newFile(platform: spec.template.platform, title: title, item: spec.template.render(spec)))
+    }
+
+    /// Adds a check at the end of the audit file being edited.
+    func addCheck(_ spec: AuditSpec) {
+        guard isAudit else { return }
+        let (new, line) = Audit.insert(spec.template.render(spec), into: text)
+        text = new
+        textChanged()
+        relint()
+        jumpTo(line: line)
+    }
+
+    /// The platform of the audit file being edited, to offer only the checks that fit.
+    var auditPlatform: String? {
+        guard isAudit else { return nil }
+        return Audit.parse(text, spans: false).platform
+    }
+
+    /// Copies audit files or plugins chosen by the user into the working folder.
+    func importFiles() {
+        guard !Demo.enabled else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = []
+        panel.allowsOtherFileTypes = true
+        panel.message = L("Choisissez des fichiers .audit ou .nasl à copier dans le dossier de travail.")
+        panel.prompt = L("Importer")
+        guard panel.runModal() == .OK else { return }
+        var last: String?
+        for url in panel.urls where ["audit", "nasl"].contains(url.pathExtension.lowercased()) {
+            guard let source = AppState.read(url) else { continue }
+            let ext = "." + url.pathExtension.lowercased()
+            let base = url.deletingPathExtension().lastPathComponent
+            var name = base + ext
+            var n = 2
+            while FileManager.default.fileExists(atPath: workspace.appendingPathComponent(name).path) {
+                name = base + "_\(n)" + ext
+                n += 1
+            }
+            try? source.write(to: workspace.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            last = name
+        }
+        guard let last else { return }
+        flushSave()
+        let dir = workspace
+        plugins = AppState.scan(dir: dir, selected: nil).0
+        select(last)
+        inspectorTab = FileKind.of(last) == .audit ? .outline : .checks
+    }
+
     private func addPlugin(fileName: String, source: String) {
         var name = fileName
         var n = 2
+        let ext = FileKind.of(fileName) == .audit ? ".audit" : ".nasl"
         while plugins.contains(where: { $0.name == name }) {
-            name = fileName.replacingOccurrences(of: ".nasl", with: "_\(n).nasl")
+            name = fileName.replacingOccurrences(of: ext, with: "_\(n)" + ext)
             n += 1
         }
         if Demo.enabled {
@@ -267,7 +367,7 @@ final class AppState: ObservableObject {
         } else {
             try? source.write(to: workspace.appendingPathComponent(name), atomically: true, encoding: .utf8)
             plugins = AppState.summarize(plugins.map { p in
-                (p.name, (try? String(contentsOf: workspace.appendingPathComponent(p.name), encoding: .utf8)) ?? "")
+                (p.name, AppState.read(workspace.appendingPathComponent(p.name)) ?? "")
             } + [(name, source)]).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         select(name)
@@ -293,6 +393,7 @@ final class AppState: ObservableObject {
         }
         text = ""
         issues = []
+        outline = []
         if Demo.enabled, let first = plugins.first { select(first.name) }
     }
 
@@ -311,7 +412,7 @@ final class AppState: ObservableObject {
     }
 
     func runSelected() {
-        guard runState != .running, let url = selectedURL else { return }
+        guard runState != .running, !isAudit, let url = selectedURL else { return }
         flushSave()
         runTitle = L("Test")
         let t = target.trimmingCharacters(in: .whitespaces)

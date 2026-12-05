@@ -48,6 +48,17 @@ struct NaslabApp: App {
     /// runs the checks on the result and exits: 0 when all are clean. With a folder, the plugins are written there.
     init() {
         let args = CommandLine.arguments
+        // `NASLab --check-audit file.audit` runs the checks on an audit file and prints what they find.
+        if let i = args.firstIndex(of: "--check-audit"), i + 1 < args.count {
+            guard let source = AppState.read(URL(fileURLWithPath: args[i + 1])) else { print("Cannot read the file."); exit(2) }
+            let start = Date()
+            let parse = Audit.parse(source, spans: true)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            for issue in parse.issues where issue.severity != .info { print("line \(issue.line): \(issue.title)") }
+            let errors = parse.issues.filter { $0.severity == .error }.count
+            print("\(parse.platform ?? "?") · \(parse.entries.count) checks · \(errors) errors · \(ms) ms")
+            exit(errors == 0 ? 0 : 1)
+        }
         guard let i = args.firstIndex(of: "--check-templates") else { return }
         let out = i + 1 < args.count ? URL(fileURLWithPath: args[i + 1]) : nil
         var failures = 0
@@ -67,6 +78,29 @@ struct NaslabApp: App {
                 for issue in issues { print("     line \(issue.line): \(issue.title)"); failures += 1 }
                 if let out, !hostile {
                     try? source.write(to: out.appendingPathComponent(t.rawValue + ".nasl"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
+        for t in AuditTemplate.allCases {
+            for hostile in [false, true] {
+                var spec = AuditSpec()
+                spec.template = t
+                spec.title = hostile ? "It's a \"test\" \\ name" : t.rawValue
+                if hostile {
+                    spec.description = "a'b\"c\\d\nsecond line"
+                    for f in t.fields where f.options.isEmpty { spec.values[f.key] = "a'b\"c\\d (e) $x; `id`" }
+                    for f in t.fields where !f.options.isEmpty { spec.values[f.key] = f.options.last!.0 }
+                }
+                var source = Audit.newFile(platform: t.platform, title: spec.title, item: t.render(spec))
+                source = Audit.insert(t.render(AuditSpec(template: t, description: "Second check")), into: source).0
+                let parse = Audit.parse(source, spans: false)
+                let issues = parse.issues.filter { $0.severity != .info }
+                let ok = issues.isEmpty && parse.entries.count == 2
+                print("\(ok ? "ok  " : "FAIL") audit \(t.rawValue)\(hostile ? " (hostile answers)" : "")")
+                for issue in issues { print("     line \(issue.line): \(issue.title)") }
+                if !ok { failures += 1 }
+                if let out, !hostile {
+                    try? source.write(to: out.appendingPathComponent(t.rawValue + ".audit"), atomically: true, encoding: .utf8)
                 }
             }
         }
@@ -136,6 +170,17 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Nouveau plugin…") { openWindow(id: "main"); state.sheet = .newPlugin }
                 .keyboardShortcut("n")
+            Button("Nouveau fichier d'audit…") { openWindow(id: "main"); state.sheet = .newAudit }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Ajouter un contrôle…") { state.sheet = .addCheck }
+                .keyboardShortcut("k")
+                .disabled(!state.isAudit)
+            Button("Importer un fichier…") { openWindow(id: "main"); state.importFiles() }
+                .keyboardShortcut("o")
+            Button("Parcourir les audits de Tenable…") {
+                if let url = URL(string: "https://www.tenable.com/audits") { NSWorkspace.shared.open(url) }
+            }
+            Divider()
             Button("Ouvrir la fenêtre principale") { openWindow(id: "main") }
                 .keyboardShortcut("0", modifiers: [.command, .shift])
         }
@@ -146,18 +191,20 @@ struct AppCommands: Commands {
             Divider()
             Button("Afficher les vérifications") { state.inspectorTab = .checks }.keyboardShortcut("1")
             Button("Afficher l'aide") { state.inspectorTab = .help }.keyboardShortcut("2")
+            Button("Afficher le sommaire") { state.inspectorTab = .outline }.keyboardShortcut("3")
+                .disabled(!state.isAudit)
             Divider()
         }
         CommandMenu("Plugin") {
             Button("Tester") { state.runSelected() }
                 .keyboardShortcut("r")
-                .disabled(state.selection == nil || state.runState == .running)
+                .disabled(state.selection == nil || state.runState == .running || state.isAudit)
             Button("Arrêter") { state.stop() }
                 .keyboardShortcut(".")
                 .disabled(state.runState != .running)
             Button("Déployer dans Nessus…") { state.sheet = .deploy }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(state.selection == nil || state.runState == .running)
+                .disabled(state.selection == nil || state.runState == .running || state.isAudit)
             Divider()
             Button("Afficher dans le Finder") { state.revealSelected() }
                 .disabled(state.selection == nil)

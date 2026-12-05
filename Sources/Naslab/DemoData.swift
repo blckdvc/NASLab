@@ -35,8 +35,89 @@ enum DemoData {
                  "Set the value to 0.")
         ]
         list.append(("bluefinch_draft.nasl", draft))
+        list.append(("larkspur_linux_baseline.audit", audit))
         return Dictionary(uniqueKeysWithValues: list)
     }
+
+    /// An invented compliance baseline, with one mistake for the checks to report.
+    static let audit = """
+    #
+    # Larkspur Linux baseline
+    #
+    # Custom audit file for the servers that run Larkspur Queue.
+    # Use it in a Nessus scan policy: Compliance > upload a custom Unix audit file.
+    #
+
+    <check_type:"Unix">
+
+    <custom_item>
+      type        : FILE_CONTENT_CHECK
+      description : "Ensure SSH root login is disabled"
+      info        : "Root logins over SSH hide who did what on the server."
+      solution    : "Set PermitRootLogin to no in /etc/ssh/sshd_config and reload sshd."
+      reference   : "LARKSPUR|SEC-01"
+      file        : "/etc/ssh/sshd_config"
+      regex       : "^[\\s]*PermitRootLogin[\\s]"
+      expect      : "^[\\s]*PermitRootLogin[\\s]+no[\\s]*$"
+    </custom_item>
+
+    <custom_item>
+      type        : FILE_CHECK
+      description : "Ensure permissions on /etc/larkspur/queue.conf are configured"
+      info        : "The file holds the credentials of the queue."
+      solution    : "Run chown larkspur:larkspur and chmod 600 on the file."
+      file        : "/etc/larkspur/queue.conf"
+      owner       : "larkspur"
+      group       : "larkspur"
+      mode        : "600"
+    </custom_item>
+
+    <custom_item>
+      type        : PROCESS_CHECK
+      description : "Ensure the auditd process is running"
+      info        : "auditd records the actions of administrators."
+      solution    : "Start auditd and enable it at boot."
+      name        : "auditd"
+      status      : ON
+    </custom_item>
+
+    <if>
+      <condition type:"AND">
+        <custom_item>
+          type        : FILE_CHECK
+          description : "Larkspur console is installed"
+          file        : "/etc/larkspur/console.conf"
+        </custom_item>
+      </condition>
+      <then>
+        <custom_item>
+          type        : FILE_CONTENT_CHECK
+          description : "Ensure the Larkspur console only listens on the local address"
+          info        : "The console gives full control of the queue and must not be reachable from the network."
+          solution    : "Set bind_address to 127.0.0.1 in /etc/larkspur/console.conf."
+          file        : "/etc/larkspur/console.conf"
+          regex       : "^[\\s]*bind_address[\\s]*="
+          expect      : "^[\\s]*bind_address[\\s]*=[\\s]*127\\.0\\.0\\.1[\\s]*$"
+        </custom_item>
+      </then>
+      <else>
+        <report type:"PASSED">
+          description : "Larkspur console is not installed"
+        </report>
+      </else>
+    </if>
+
+    <custom_item>
+      type        : CMD_EXEC
+      description : "Ensure IP forwarding is disabled"
+      info        : "A queue server must not route traffic between networks."
+      solution    : "Set net.ipv4.ip_forward to 0 in /etc/sysctl.conf and run sysctl -p."
+      expect      : "^net\\.ipv4\\.ip_forward[\\s]*=[\\s]*0[\\s]*$"
+    </custom_item>
+
+    </check_type>
+
+    """
 
     /// A deliberately unfinished plugin, to show what the checks report.
     static let draft = """

@@ -2,10 +2,13 @@
 
 **Answer a few questions, get a finished Nessus plugin.** NASLab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. When no generator fits, describe the check in your own words and an AI model writes the plugin. It ships 12 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
 
-NASLab is a small native Mac app for people who write a custom Nessus plugin a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
+It does the same for compliance: create a custom `.audit` file from a few answers, or open an existing one, and NASLab checks its structure as you edit.
+
+NASLab is a small native Mac app for people who write a custom Nessus plugin or audit file a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
 
 - **Generated, not just scaffolded**: 12 kinds of check for web servers, network services, Linux and Windows; the plugin works as generated, with no line left to edit, the report texts written for you and a free script ID chosen.
 - **Or described freely**: write what you want checked in a few sentences; a Claude model writes the plugin with your own API key, and NASLab's checks review the result.
+- **Audit files too**: create a custom compliance `.audit` file, add checks from 9 generators, or import an existing audit and find your way in it with the outline.
 - **Problems explained, not just flagged**: each check says what is wrong, why Nessus cares and what to write instead; one click jumps to the line.
 - **Help that follows the cursor**: put the cursor on `http_send_recv3` or `get_kb_item` and read what it does, with an example.
 - **Always know the next step**: one sentence above the code says whether to fix, test or deploy.
@@ -21,7 +24,7 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 [![Buy me tokens](docs/buy-me-tokens.png)](https://paypal.me/lbenh)
 
-**Contents**: [Create](#create-a-plugin) · [Check](#check) · [Understand](#understand) · [Test](#test) · [Deploy](#deploy) · [Settings](#settings) · [Shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Install](#install) · [Build](#build) · [Release](#release) · [Limits](#known-limits) · [Project layout](#project-layout)
+**Contents**: [Create](#create-a-plugin) · [Audit files](#audit-files) · [Check](#check) · [Understand](#understand) · [Test](#test) · [Deploy](#deploy) · [Settings](#settings) · [Shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Install](#install) · [Build](#build) · [Release](#release) · [Limits](#known-limits) · [Project layout](#project-layout)
 
 ## Create a plugin
 
@@ -61,6 +64,36 @@ When none of the 12 generators fits, choose **Describe it freely (AI)** at the t
 - Always read a generated plugin before deploying it: the model can be wrong.
 
 ![NASLab — describing a check freely for the AI generator](docs/screenshot-ai.png)
+
+## Audit files
+
+Nessus compliance scans read `.audit` files: lists of checks (a setting in a file, the permissions of a file, a registry value…) that a host must pass. NASLab edits them next to your plugins.
+
+- **New Audit File** (⇧⌘N) asks for a name and a first check; **Add a Check** (⌘K) appends another one to the open file, before its closing tags.
+
+| Platform | Generator | Check type |
+| --- | --- | --- |
+| Linux and Unix | Expected setting in a file | `FILE_CONTENT_CHECK` |
+| | Forbidden setting in a file | `FILE_CONTENT_CHECK_NOT` |
+| | Output of a command | `CMD_EXEC` |
+| | Owner and permissions of a file | `FILE_CHECK` |
+| | Running process | `PROCESS_CHECK` |
+| | Version of an RPM package | `RPM_CHECK` |
+| Windows | Registry value | `REGISTRY_SETTING` |
+| | Output of a PowerShell command | `AUDIT_POWERSHELL` |
+| | Password policy | `PASSWORD_POLICY` |
+
+- **Edit an existing audit**: **Import a File…** (⌘O) copies an `.audit` file into the working folder, for example one you downloaded from [tenable.com/audits](https://www.tenable.com/audits) (File › Browse Tenable's Audits… opens the page; the download itself is yours to do, under Tenable's terms). Files dropped into the folder appear by themselves.
+- **Outline**: the third tab lists every check of the file by its description and type, with a filter; a click goes to the check. Checks inside an `<if>` are indented.
+- **Checks as you type**: unbalanced or unknown tags, a missing `<check_type>`, a check without `type` or `description`, the fields a type needs (`file`, `regex`, `expect`, `cmd`, `reg_key`…), `<if>` without `<condition>` or `<then>`, `<condition>` and `<report>` without a valid type, a text whose closing quote is missing, the same description used twice.
+- **Help** explains the tag, field or type under the cursor (28 entries).
+- Large files are fine: a 1.5 MB audit of 4,000 checks is read in about 30 ms.
+- An audit file is not tested with `nasl` nor installed like a plugin: upload it in a Nessus scan policy, Compliance tab, with credentials for the host. Test and Deploy are disabled for audit files.
+- `build/NASLab.app/Contents/MacOS/NASLab --check-audit file.audit` runs the same checks from a terminal.
+
+![NASLab — an audit file with its outline](docs/screenshot-audit.png)
+
+![NASLab — creating an audit file from a first check](docs/screenshot-new-audit.png)
 
 ## Check
 
@@ -116,11 +149,14 @@ The Help tab explains the function under the cursor (signature, what it does, an
 | Shortcut | Action |
 | --- | --- |
 | ⌘N | New plugin |
+| ⇧⌘N | New audit file |
+| ⌘K | Add a check to the audit file |
+| ⌘O | Import a file |
 | ⌘R | Test the plugin against the target |
 | ⌘. | Stop the running command |
 | ⇧⌘D | Deploy to Nessus |
 | ⌘⌫ | Move the plugin to the Trash |
-| ⌘1 / ⌘2 | Show the checks / the help |
+| ⌘1 / ⌘2 / ⌘3 | Show the checks / the help / the outline |
 | ⌘F | Find in the code |
 | ⌘+ / ⌘- / ⌘0 | Zoom in / zoom out / actual size |
 | ⇧⌘0 | Open the main window |
@@ -150,7 +186,7 @@ Requires Xcode command line tools (Swift 5.9 or later).
 
 The app is assembled in `build/NASLab.app`. The signing identity is read from a local `.identite` file (one line, the certificate name); without it the app is signed ad hoc.
 
-`build/NASLab.app/Contents/MacOS/NASLab --check-templates` generates every kind of plugin, with ordinary and with hostile answers, and runs the checks on the result.
+`build/NASLab.app/Contents/MacOS/NASLab --check-templates` generates every kind of plugin and audit check, with ordinary and with hostile answers, and runs the checks on the result.
 
 Demo mode shows invented plugins and never reads, runs or installs anything: `open build/NASLab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed|fleet` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
 
@@ -168,6 +204,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 - The checks are static and deliberately simple: they catch structure and metadata mistakes, not every NASL error. `nasl` remains the judge.
 - The generated plugins use functions and audit messages of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`, `ver_compare`…) whose names can vary between Nessus versions. Their names, arguments and audit messages were compared with a public 2017 copy of the Nessus libraries, and they pass NASLab's own checks, but they have not been run by `nasl`.
 - AI generation depends on an outside service and on your API key; its output is reviewed by the static checks only and may call functions that your Nessus version does not have. It has been checked in demo mode, not yet against the live API.
+- Audit files: the checks know the tags and the most common Unix and Windows types, from Tenable's compliance reference; other platforms (network devices, databases, cloud) are edited and structure-checked but their fields are not verified. The generated checks have not been run in a compliance scan. NASLab does not download audits from tenable.com.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
@@ -184,6 +221,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 | `Sources/Naslab/Tokenizer.swift`, `Linter.swift` | NASL tokenizer and checks |
 | `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin generators and function reference |
 | `Sources/Naslab/AIGenerator.swift` | Plugin generation from a description with the Claude API, API key in the keychain |
+| `Sources/Naslab/Audit.swift` | Audit files: parser, checks, outline, check generators, help |
 | `Sources/Naslab/Engine.swift` | Test and deployment commands, local or over SSH |
 | `Sources/Naslab/AppState.swift` | Working folder, editing, autosave |
 | `Sources/Naslab/DemoData.swift` | Invented data for demo mode |

@@ -5,6 +5,7 @@ import AppKit
 struct CodeEditor: NSViewRepresentable {
     @Binding var text: String
     var fontSize: CGFloat
+    var kind: FileKind = .nasl
     var issues: [LintIssue]
     var jump: JumpRequest?
     var onChange: () -> Void
@@ -39,6 +40,7 @@ struct CodeEditor: NSViewRepresentable {
         context.coordinator.ruler = ruler
 
         tv.string = text
+        context.coordinator.kind = kind
         context.coordinator.apply(fontSize: fontSize)
         return EditorContainer(scroll: scroll, ruler: ruler)
     }
@@ -48,6 +50,7 @@ struct CodeEditor: NSViewRepresentable {
         c.parent = self
         guard let tv = c.textView else { return }
         if tv.string != text {
+            c.kind = kind
             tv.string = text
             tv.undoManager?.removeAllActions()
             c.highlight()
@@ -71,7 +74,9 @@ struct CodeEditor: NSViewRepresentable {
         weak var textView: NSTextView?
         weak var ruler: LineRuler?
         var fontSize: CGFloat = 0
+        var kind: FileKind = .nasl
         var lastJump: UUID?
+        private var pending: DispatchWorkItem?
 
         init(_ parent: CodeEditor) { self.parent = parent }
 
@@ -88,7 +93,15 @@ struct CodeEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
             parent.text = tv.string
-            highlight()
+            if tv.textStorage?.length ?? 0 > 120_000 {
+                // Large files are recoloured once typing pauses.
+                pending?.cancel()
+                let work = DispatchWorkItem { [weak self] in self?.highlight() }
+                pending = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+            } else {
+                highlight()
+            }
             parent.onChange()
             ruler?.needsDisplay = true
         }
@@ -147,6 +160,23 @@ struct CodeEditor: NSViewRepresentable {
             let bold = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold)
             storage.beginEditing()
             storage.setAttributes([.font: font, .foregroundColor: NSColor.textColor], range: full)
+            if kind == .audit {
+                for span in Audit.parse(storage.string, spans: true).spans where NSMaxRange(span.range) <= storage.length {
+                    let color: NSColor
+                    switch span.kind {
+                    case .comment: color = .secondaryLabelColor
+                    case .tag: color = .systemPink
+                    case .key: color = .systemTeal
+                    case .string: color = .systemRed
+                    case .constant: color = .systemPurple
+                    case .number: color = .systemOrange
+                    }
+                    storage.addAttribute(.foregroundColor, value: color, range: span.range)
+                    if span.kind == .tag { storage.addAttribute(.font, value: bold, range: span.range) }
+                }
+                storage.endEditing()
+                return
+            }
             for tok in Nasl.tokenize(storage.string) {
                 var color: NSColor?
                 var f: NSFont?
