@@ -239,3 +239,12 @@
 "Lance une commande sur une machine Linux ou Unix avec les identifiants du scan et analyse sa sortie." = "Runs a command on a Linux or Unix machine with the credentials of the scan and analyses its output.";
 "Lit une valeur du registre d'une machine Windows avec les identifiants du scan." = "Reads a registry value on a Windows machine with the credentials of the scan.";
 "Réutilise ce que d'autres plugins ont déjà découvert, sans rien envoyer de plus à la cible." = "Reuses what other plugins already found, without sending anything more to the target.";
+
+"Ce Mac" = "This Mac";
+"Résumé : %d scanner(s) sur %d à jour" = "Summary: %d of %d scanner(s) up to date";
+"Déploiement interrompu avant la fin." = "Deployment stopped before the end.";
+"Vers %d scanner(s) sur %d" = "To %d of %d scanner(s)";
+"Autres scanners" = "Other scanners";
+"Destinations" = "Destinations";
+"Les scanners sont traités l'un après l'autre ; l'échec de l'un n'arrête pas les suivants." = "Scanners are handled one after the other; a failure on one does not stop the next.";
+"Un hôte SSH par ligne, par exemple « admin@scanner2.example ». Le déploiement proposera de leur envoyer le plugin en même temps ; ils utilisent les chemins du Nessus distant." = "One SSH host per line, for example “admin@scanner2.example”. Deployment will offer to send them the plugin at the same time; they use the remote Nessus paths.";

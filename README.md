@@ -9,7 +9,7 @@ Naslab is a small native Mac app for people who write a custom Nessus plugin a f
 - **Help that follows the cursor**: put the cursor on `http_send_recv3` or `get_kb_item` and read what it does, with an example.
 - **Always know the next step**: one sentence above the code says whether to fix, test or deploy.
 - **Test without leaving the app**: runs `nasl` against a target on this Mac or on a remote scanner over SSH, and turns common failures into advice.
-- **Deploy with the commands in plain sight**: the exact commands are shown before anything runs; macOS asks for the administrator password itself.
+- **Deploy to every scanner in one click**: tick the scanners, read the exact commands before anything runs, get one result line per machine.
 - **English and French**, following the language of macOS.
 
 ![Naslab — a plugin with its test result and no problems found](docs/screenshot-main.png)
@@ -61,16 +61,20 @@ The Help tab explains the function under the cursor (signature, what it does, an
 
 - **Deploy** (⇧⌘D) lists the exact commands before running them: copy into the Nessus plugins folder, then, if you leave the box ticked, stop Nessus, rebuild the plugin database (`nessusd -R`) and start it again.
 - A plugin with errors cannot be deployed.
+- **Several scanners at once**: list your other Nessus scanners in Settings (one SSH host per line) and the sheet offers them as destinations. They are handled one after the other; a failure on one does not stop the next, and a summary says which scanners are up to date.
 - On this Mac the commands need administrator rights: macOS shows its own password prompt, Naslab never sees the password.
 
 ![Naslab — the deployment sheet listing the commands that will be run](docs/screenshot-deploy.png)
 
 ![Naslab — the result of a deployment](docs/screenshot-deployed.png)
 
+![Naslab — the summary of a deployment to four scanners, one of them unreachable](docs/screenshot-fleet.png)
+
 ## Settings
 
 - Where Nessus is: on this Mac (paths of `nasl`, the plugins folder and `nessusd`) or on another machine (SSH host, remote paths, sudo or not).
 - Trusted mode (`nasl -X`), needed for unsigned plugins that use the network.
+- The other scanners that receive plugins on deployment, with their remote paths.
 - The working folder.
 
 ![Naslab — the settings window](docs/screenshot-settings.png)
@@ -114,7 +118,7 @@ Requires Xcode command line tools (Swift 5.9 or later).
 
 The app is assembled in `build/Naslab.app`. The signing identity is read from a local `.identite` file (one line, the certificate name); without it the app is signed ad hoc.
 
-Demo mode shows invented plugins and never reads, runs or installs anything: `open build/Naslab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
+Demo mode shows invented plugins and never reads, runs or installs anything: `open build/Naslab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed|fleet` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
 
 ## Release
 
@@ -130,6 +134,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 - The checks are static and deliberately simple: they catch structure and metadata mistakes, not every NASL error. `nasl` remains the judge.
 - The templates use functions of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`…) whose names can vary between Nessus versions.
 - Remote use needs key-based SSH; password prompts are not supported.
+- Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
 - Naslab is an independent tool, not affiliated with the publisher of Nessus.
 

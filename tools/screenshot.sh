@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 name=$1; pick=${2:-largest}; shift; shift || true
 pkill -x Naslab 2>/dev/null || true
 sleep 0.5
-open -n build/Naslab.app --args -demoData YES -AppleLanguages '(en)' -zoomFactor 1 "$@"
+open -n build/Naslab.app --args -demoData YES -ApplePersistenceIgnoreState YES -AppleLanguages '(en)' -zoomFactor 1 "$@"
 sleep 3
 id=$(swift tools/window-id.swift Naslab "$pick")
 screencapture -o -x -l "$id" "docs/screenshot-$name.png"

@@ -142,19 +142,23 @@ struct DeploySheet: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage("rebuildOnDeploy", store: NessusSettings.store) private var rebuild = true
     @AppStorage("runMode", store: NessusSettings.store) private var runMode = "local"
+    @State private var excluded: Set<String> = []
 
     var body: some View {
         let z = zoom.factor
         let settings = NessusSettings.load()
-        let problem = Demo.enabled ? nil : settings.problem()
-        let plan = state.deployPlan()
+        let targets = state.deployTargets()
+        let chosen = targets.filter { !excluded.contains($0.id) }
+        let mainChosen = chosen.contains { $0.host == nil }
+        let problem = Demo.enabled || !(mainChosen || targets.isEmpty) ? nil : settings.problem()
         VStack(alignment: .leading, spacing: 12 * z) {
             HStack(spacing: 10 * z) {
                 Image(systemName: "shippingbox.fill").font(.system(size: 24 * z)).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2 * z) {
                     Text(L("Déployer « %@ »", state.selection ?? "")).zfont(15, weight: .semibold)
-                    Text(settings.mode == .local ? L("Dans le Nessus installé sur ce Mac")
-                                                 : L("Dans le Nessus de %@", settings.sshHost.isEmpty ? "…" : settings.sshHost))
+                    Text(targets.count > 1 ? L("Vers %d scanner(s) sur %d", chosen.count, targets.count)
+                         : (settings.mode == .local ? L("Dans le Nessus installé sur ce Mac")
+                            : L("Dans le Nessus de %@", settings.sshHost.isEmpty ? "…" : settings.sshHost)))
                         .zfont(12).foregroundStyle(.secondary)
                 }
             }
@@ -164,6 +168,19 @@ struct DeploySheet: View {
                        L("Ce plugin contient %d erreur(s). Corrigez-les d'abord : Nessus ne chargerait pas un plugin invalide.", state.errorCount))
             }
             if let problem { notice("exclamationmark.triangle.fill", .orange, problem) }
+
+            if targets.count > 1 {
+                Text("Destinations").zfont(11.5, weight: .semibold).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5 * z) {
+                    ForEach(targets) { t in
+                        Toggle(isOn: Binding(
+                            get: { !excluded.contains(t.id) },
+                            set: { on in if on { excluded.remove(t.id) } else { excluded.insert(t.id) } })) {
+                            Text(t.name).zfont(12, design: t.host == nil && settings.mode == .local ? .default : .monospaced)
+                        }
+                    }
+                }
+            }
 
             Toggle(isOn: $rebuild) {
                 VStack(alignment: .leading, spacing: 2 * z) {
@@ -175,18 +192,24 @@ struct DeploySheet: View {
 
             Text("Commandes qui seront exécutées").zfont(11.5, weight: .semibold).foregroundStyle(.secondary)
             ScrollView {
-                Text(plan.map(\.display).joined(separator: "\n"))
+                Text(chosen.map { t in
+                    (targets.count > 1 ? "# " + t.name + "\n" : "") + state.deployPlan(for: t).map(\.display).joined(separator: "\n")
+                }.joined(separator: "\n\n"))
                     .font(.system(size: 11 * z, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8 * z)
             }
-            .frame(height: 110 * z)
+            .frame(height: 130 * z)
             .background(RoundedRectangle(cornerRadius: 6 * z).fill(Color(nsColor: .textBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 6 * z).stroke(Color(nsColor: .separatorColor)))
 
-            if settings.mode == .local {
+            if settings.mode == .local && mainChosen {
                 Text("macOS vous demandera votre mot de passe administrateur : Naslab ne le voit jamais.")
+                    .zfont(11).foregroundStyle(.secondary)
+            }
+            if targets.count > 1 {
+                Text("Les scanners sont traités l'un après l'autre ; l'échec de l'un n'arrête pas les suivants.")
                     .zfont(11).foregroundStyle(.secondary)
             }
 
@@ -196,14 +219,14 @@ struct DeploySheet: View {
                 Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Déployer") {
                     dismiss()
-                    state.deploySelected()
+                    state.deploy(to: chosen)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(state.errorCount > 0 || problem != nil)
+                .disabled(state.errorCount > 0 || problem != nil || chosen.isEmpty)
             }
         }
         .padding(20 * z)
-        .frame(width: 560 * z)
+        .frame(width: 580 * z)
         .id(rebuild.description + runMode)
     }
 
@@ -233,6 +256,7 @@ struct SettingsView: View {
     @AppStorage("remoteNessusd", store: NessusSettings.store) private var remoteNessusd = ""
     @AppStorage("useSudo", store: NessusSettings.store) private var useSudo = true
     @AppStorage("trustedMode", store: NessusSettings.store) private var trustedMode = true
+    @AppStorage("scannerHosts", store: NessusSettings.store) private var scannerHosts = ""
 
     var body: some View {
         let z = zoom.factor
@@ -263,6 +287,19 @@ struct SettingsView: View {
                         .zfont(11).foregroundStyle(.secondary)
                 }
             }
+            Section(L("Autres scanners")) {
+                TextEditor(text: $scannerHosts)
+                    .font(.system(size: 12 * z, design: .monospaced))
+                    .frame(height: 62 * z)
+                    .autocorrectionDisabled()
+                Text("Un hôte SSH par ligne, par exemple « admin@scanner2.example ». Le déploiement proposera de leur envoyer le plugin en même temps ; ils utilisent les chemins du Nessus distant.")
+                    .zfont(11).foregroundStyle(.secondary)
+                if runMode == "local" && !scannerHosts.isEmpty {
+                    TextField(L("Dossier des plugins"), text: $remotePluginsDir)
+                    TextField(L("Programme nessusd"), text: $remoteNessusd)
+                    Toggle(L("Utiliser sudo sur la machine distante"), isOn: $useSudo)
+                }
+            }
             Section(L("Test")) {
                 Toggle(L("Exécuter en mode de confiance (nasl -X)"), isOn: $trustedMode)
                 Text("Nécessaire pour qu'un plugin non signé puisse utiliser toutes les fonctions de Nessus, comme les connexions réseau.")
@@ -278,7 +315,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .font(.system(size: 12.5 * z))
-        .frame(width: 520 * z, height: 520 * z)
+        .frame(width: 520 * z, height: 640 * z)
         .onAppear { _ = NessusSettings.load() }
     }
 

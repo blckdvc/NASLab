@@ -292,6 +292,7 @@ struct OutputPanel: View {
                         .id("end")
                 }
                 .onChange(of: state.output) { proxy.scrollTo("end", anchor: .bottom) }
+                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             }
             .background(Color(nsColor: .textBackgroundColor))
         }

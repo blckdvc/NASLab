@@ -17,6 +17,13 @@ enum SheetKind: String, Identifiable {
     var id: String { rawValue }
 }
 
+struct DeployTarget: Identifiable, Hashable {
+    /// Nil for the main Nessus of the settings.
+    let host: String?
+    let name: String
+    var id: String { host ?? "" }
+}
+
 struct JumpRequest: Equatable {
     let line: Int
     let token = UUID()
@@ -298,19 +305,80 @@ final class AppState: ObservableObject {
                 success: L("Le plugin s'est exécuté jusqu'au bout. S'il n'affiche rien ci-dessus, il a jugé que la cible n'était pas concernée."))
     }
 
-    func deployPlan() -> [CommandStep] {
-        guard let url = selectedURL else { return [] }
-        return Plans.deploy(file: url, settings: NessusSettings.load())
+    /// Where a plugin can be deployed: the main Nessus, then each extra scanner.
+    func deployTargets() -> [DeployTarget] {
+        let s = NessusSettings.load()
+        var list: [DeployTarget] = []
+        if s.mode == .local {
+            list.append(DeployTarget(host: nil, name: L("Ce Mac")))
+        } else if !s.sshHost.isEmpty {
+            list.append(DeployTarget(host: nil, name: s.sshHost))
+        }
+        for h in s.scanners where !(s.mode == .ssh && h == s.sshHost) {
+            list.append(DeployTarget(host: h, name: h))
+        }
+        return list
     }
 
-    func deploySelected() {
-        guard runState != .running, selectedURL != nil else { return }
+    func deployPlan(for target: DeployTarget) -> [CommandStep] {
+        guard let url = selectedURL else { return [] }
+        return Plans.deploy(file: url, settings: NessusSettings.load(), host: target.host)
+    }
+
+    /// Deploys to each target in turn; one failure does not stop the others.
+    func deploy(to targets: [DeployTarget]) {
+        guard runState != .running, let url = selectedURL, !targets.isEmpty else { return }
         flushSave()
         runTitle = L("Déploiement")
-        if Demo.enabled { DemoData.simulateDeploy(on: self); return }
+        if Demo.enabled { DemoData.simulateDeploy(on: self, targets: targets); return }
         let settings = NessusSettings.load()
-        if let problem = settings.problem() { fail(problem); return }
-        execute(deployPlan(), success: L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré."))
+        output = ""
+        runState = .running
+        runTask = Task {
+            var results: [(DeployTarget, String?)] = []
+            for target in targets {
+                if Task.isCancelled { break }
+                if targets.count > 1 { self.output += "━━ " + target.name + " ━━\n" }
+                if target.host == nil, let problem = settings.problem() {
+                    self.output += problem + "\n\n"
+                    results.append((target, problem))
+                    continue
+                }
+                let start = self.output.count
+                var failure: String?
+                for step in Plans.deploy(file: url, settings: settings, host: target.host) {
+                    self.output += "▸ " + step.title + "\n$ " + step.display + "\n"
+                    let code = await runner.run(step) { chunk in
+                        Task { @MainActor in AppState.shared.output += chunk }
+                    }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    if code != 0 {
+                        let hint = AppState.hint(for: String(self.output.dropFirst(start)),
+                                                 host: target.host ?? settings.sshHost)
+                        self.output += "\n" + L("Échec (code %d).", Int(code)) + " " + hint + "\n"
+                        failure = hint
+                        break
+                    }
+                }
+                self.output += "\n"
+                results.append((target, failure))
+            }
+            self.finishDeploy(results, asked: targets.count)
+        }
+    }
+
+    func finishDeploy(_ results: [(DeployTarget, String?)], asked: Int) {
+        let ok = results.filter { $0.1 == nil }.count
+        if asked > 1 {
+            output += "━━ " + L("Résumé : %d scanner(s) sur %d à jour", ok, asked) + " ━━\n"
+            for (target, failure) in results {
+                output += (failure == nil ? "✓ " : "✗ ") + target.name + (failure.map { " — " + $0 } ?? "") + "\n"
+            }
+            if results.count < asked { output += L("Déploiement interrompu avant la fin.") + "\n" }
+        } else if ok == 1 {
+            output += "✓ " + L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré.") + "\n"
+        }
+        runState = ok == asked ? .succeeded : .failed
     }
 
     private func fail(_ message: String) {
@@ -342,10 +410,10 @@ final class AppState: ObservableObject {
     }
 
     /// Turns the most common failures into a sentence that says what to do.
-    static func hint(for output: String) -> String {
+    static func hint(for output: String, host: String? = nil) -> String {
         let o = output.lowercased()
         if o.contains("permission denied (publickey") || o.contains("permission denied, please try again") {
-            return L("La connexion SSH a été refusée : Naslab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal.", NessusSettings.load().sshHost)
+            return L("La connexion SSH a été refusée : Naslab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal.", host ?? NessusSettings.load().sshHost)
         }
         if o.contains("a password is required") || o.contains("a terminal is required") {
             return L("sudo demande un mot de passe sur la machine distante. Connectez-vous avec un compte qui peut lancer sudo sans mot de passe, ou en root en décochant « Utiliser sudo ».")

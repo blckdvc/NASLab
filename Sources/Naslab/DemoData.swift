@@ -5,6 +5,7 @@ import Foundation
 enum DemoData {
     static let target = "lab-web-01.demo.example"
     static let defaultSelection = "wrenfield_server_default_page.nasl"
+    static let scanners = ["admin@scan-north.demo.example", "admin@scan-south.demo.example", "admin@scan-lab.demo.example"]
 
     static var files: [String: String] {
         func make(_ t: PluginTemplate, _ name: String, _ id: Int, _ risk: String, _ port: Int,
@@ -119,6 +120,11 @@ enum DemoData {
             state.output = "▸ " + L("Installation dans Nessus (mot de passe administrateur demandé par macOS)") + "\n" + deployOutput
                 + "✓ " + L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré.") + "\n"
             state.runState = .succeeded
+        case "fleet":
+            state.runTitle = L("Déploiement")
+            let targets = state.deployTargets()
+            state.output = fleetOutput(targets)
+            state.finishDeploy(demoResults(targets), asked: targets.count)
         default:
             break
         }
@@ -134,9 +140,36 @@ enum DemoData {
         }
     }
 
-    @MainActor static func simulateDeploy(on state: AppState) {
-        state.output = "▸ " + L("Installation dans Nessus (mot de passe administrateur demandé par macOS)") + "\n"
+    /// Invented outcome: every scanner succeeds except the last of a group, shown unreachable.
+    @MainActor static func demoResults(_ targets: [DeployTarget]) -> [(DeployTarget, String?)] {
+        targets.enumerated().map { i, t in
+            (t, targets.count > 1 && i == targets.count - 1 ? L("La machine est injoignable. Vérifiez le nom d'hôte et le réseau.") : nil)
+        }
+    }
+
+    @MainActor static func fleetOutput(_ targets: [DeployTarget]) -> String {
+        var out = ""
+        for (t, failure) in demoResults(targets) {
+            out += "━━ " + t.name + " ━━\n▸ " + L("Installation dans Nessus") + "\n"
+            out += failure == nil
+                ? "Processing the Nessus plugins...\nAll plugins loaded (1sec)\n\n"
+                : "ssh: connect to host scan-lab.demo.example port 22: Connection timed out\n\n"
+        }
+        return out
+    }
+
+    @MainActor static func simulateDeploy(on state: AppState, targets: [DeployTarget]) {
         state.runState = .running
+        if targets.count > 1 {
+            state.output = ""
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                state.output = fleetOutput(targets)
+                state.finishDeploy(demoResults(targets), asked: targets.count)
+            }
+            return
+        }
+        state.output = "▸ " + L("Installation dans Nessus (mot de passe administrateur demandé par macOS)") + "\n"
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             state.output += deployOutput + "✓ " + L("Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré.") + "\n"

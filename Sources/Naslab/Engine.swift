@@ -15,10 +15,13 @@ struct NessusSettings {
         "remoteNessusd": "/opt/nessus/sbin/nessusd",
         "useSudo": true,
         "trustedMode": true,
-        "rebuildOnDeploy": true
+        "rebuildOnDeploy": true,
+        "scannerHosts": ""
     ]
 
     var mode: Mode
+    /// Other Nessus scanners, reached over SSH, that receive plugins on deployment.
+    var scanners: [String] = []
     var naslPath, pluginsDir, nessusdPath: String
     var sshHost, remoteNasl, remotePluginsDir, remoteNessusd: String
     var useSudo, trustedMode, rebuildOnDeploy: Bool
@@ -28,6 +31,7 @@ struct NessusSettings {
         guard Demo.enabled, let d = UserDefaults(suiteName: "naslab.demo") else { return .standard }
         d.removePersistentDomain(forName: "naslab.demo")
         d.register(defaults: defaults)
+        d.set(DemoData.scanners.joined(separator: "\n"), forKey: "scannerHosts")
         return d
     }()
 
@@ -36,12 +40,20 @@ struct NessusSettings {
         d.register(defaults: defaults)
         func s(_ k: String) -> String { (d.string(forKey: k) ?? "").trimmingCharacters(in: .whitespaces) }
         return NessusSettings(
-            mode: Mode(rawValue: s("runMode")) ?? .local,
+            mode: Mode(rawValue: s("runMode")) ?? .local, scanners: parseHosts(s("scannerHosts")),
             naslPath: s("naslPath"), pluginsDir: s("pluginsDir"), nessusdPath: s("nessusdPath"),
             sshHost: s("sshHost"), remoteNasl: s("remoteNasl"),
             remotePluginsDir: s("remotePluginsDir"), remoteNessusd: s("remoteNessusd"),
             useSudo: d.bool(forKey: "useSudo"), trustedMode: d.bool(forKey: "trustedMode"),
             rebuildOnDeploy: d.bool(forKey: "rebuildOnDeploy"))
+    }
+
+    /// One host per line (or comma-separated); invalid and duplicate entries are dropped.
+    static func parseHosts(_ text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: { $0 == "\n" || $0 == "," })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("-") && !$0.contains(" ") && seen.insert($0).inserted }
     }
 
     /// Nil when everything needed is in place, otherwise a sentence explaining what is missing.
@@ -103,7 +115,14 @@ enum Plans {
         }
     }
 
-    static func deploy(file: URL, settings s: NessusSettings) -> [CommandStep] {
+    /// With `host`, deploys to that scanner over SSH whatever the main mode is.
+    static func deploy(file: URL, settings s: NessusSettings, host: String? = nil) -> [CommandStep] {
+        if let host {
+            var remote = s
+            remote.mode = .ssh
+            remote.sshHost = host
+            return deploy(file: file, settings: remote)
+        }
         let name = file.lastPathComponent
         switch s.mode {
         case .local:

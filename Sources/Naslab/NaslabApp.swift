@@ -4,6 +4,14 @@ import Sparkle
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// macOS reopens the windows left open at the last quit: the About window should not be one of them.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard UserDefaults.standard.string(forKey: "demoSheet") != "about" else { return }
+        DispatchQueue.main.async {
+            for w in NSApp.windows where w.identifier?.rawValue.contains("about") == true { w.close() }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated { AppState.shared.flushSave() }
     }
