@@ -607,6 +607,7 @@ struct SettingsView: View {
     @AppStorage("tvmURL", store: NessusSettings.store) private var tvmURL = ""
     @State private var consoleDrafts: [String: String] = [:]
     @State private var consoleRefresh = 0
+    @AppStorage(SelfSignedTrust.enabledKey, store: NessusSettings.store) private var scSelfSigned = false
     @State private var keyDraft = ""
     @State private var hasKey = APIKeyStore.hasKey
 
@@ -662,6 +663,22 @@ struct SettingsView: View {
                     .zfont(11).foregroundStyle(.secondary)
                 TextField(L("Adresse de Security Center"), text: $scURL, prompt: Text(verbatim: "https://sc.example.com"))
                 consoleKeys(.securityCenter)
+                Toggle(L("Accepter un certificat auto-signé (lab)"), isOn: $scSelfSigned)
+                if scSelfSigned {
+                    if let pin = SelfSignedTrust.pinned {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2 * z) {
+                                Text("Certificat retenu (SHA-256) :").zfont(11).foregroundStyle(.secondary)
+                                Text(verbatim: pin).font(.system(size: 9.5 * z, design: .monospaced)).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            Button("Oublier le certificat") { SelfSignedTrust.forget(); consoleRefresh += 1 }
+                        }
+                    }
+                    Text("L'identité de Security Center n'est plus vérifiée par macOS : NASLab retient le certificat présenté au premier envoi et refuse ensuite tout autre certificat. À réserver à un lab ; sur un réseau que vous ne maîtrisez pas, vos clés d'API pourraient être interceptées lors de ce premier envoi.")
+                        .zfont(11).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 TextField(L("Adresse de Vulnerability Management"), text: $tvmURL, prompt: Text(verbatim: ConsoleKind.cloudURL))
                 consoleKeys(.vulnerabilityManagement)
             }

@@ -48,6 +48,33 @@ struct NaslabApp: App {
     /// runs the checks on the result and exits: 0 when all are clean. With a folder, the plugins are written there.
     init() {
         let args = CommandLine.arguments
+        // `NASLab --console-selftest https://localhost:8443` exercises the console client against a local test server,
+        // with dummy keys and without touching the settings or the keychain.
+        if let i = args.firstIndex(of: "--console-selftest"), i + 1 < args.count, let url = URL(string: args[i + 1]), let host = url.host {
+            Console.testTarget = (url, "test-access", "test-secret")
+            var spec = PluginSpec()
+            spec.name = "Self test"
+            let plugins = [(name: "self_test.nasl", source: spec.template.render(spec))]
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                func run(_ label: String, _ work: () async throws -> String) async {
+                    do { print("ok   \(label): \(try await work())") } catch { print("FAIL \(label): \(error.localizedDescription)") }
+                }
+                SelfSignedTrust.test = (host, false, nil)
+                await run("strict, plugins") { try await Console.sendPlugins(try Console.pluginPackage(plugins)); return "sent" }
+                SelfSignedTrust.test = (host, true, nil)
+                await run("self-signed accepted, plugins") { try await Console.sendPlugins(try Console.pluginPackage(plugins)); return "sent" }
+                await run("self-signed accepted, audit") {
+                    try await Console.sendAuditToSecurityCenter(name: "Self test", fileName: "self_test.audit", source: DemoData.audit)
+                }
+                await run("cloud audit") { try await Console.sendAuditToCloud(fileName: "self_test.audit", source: DemoData.audit) }
+                SelfSignedTrust.test = (host, true, "00:11")
+                await run("other certificate remembered") { try await Console.sendPlugins(try Console.pluginPackage(plugins)); return "sent" }
+                done.signal()
+            }
+            done.wait()
+            exit(0)
+        }
         // `NASLab --make-package out.tar.gz a.nasl b.nasl` builds the Security Center custom plugin package.
         if let i = args.firstIndex(of: "--make-package"), i + 2 < args.count {
             let files = args[(i + 2)...].compactMap { path -> (name: String, source: String)? in

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 /// Secrets of the Tenable consoles, kept in the macOS keychain and nowhere else.
 enum Keychain {
@@ -74,7 +75,56 @@ enum ConsoleKind: String, CaseIterable, Identifiable {
     var isConfigured: Bool { baseURL != nil && hasKeys }
 }
 
+/// Accepts the self-signed certificate of a lab Security Center, when the user asked for it in Settings.
+/// The first certificate seen is remembered; a different one later is refused until the user forgets it.
+final class SelfSignedTrust: NSObject, URLSessionDelegate, @unchecked Sendable {
+    static let shared = SelfSignedTrust()
+    static let enabledKey = "scAllowSelfSigned"
+    static let pinKey = "scPinnedCertificate"
+    lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+    /// Set when a connection was refused because the certificate is not the remembered one.
+    var changed = false
+
+    /// Used by `--console-selftest` only: a host and a pin kept in memory, away from the user's settings.
+    nonisolated(unsafe) static var test: (host: String, on: Bool, pin: String?)?
+
+    static var enabled: Bool { test?.on ?? (!Demo.enabled && NessusSettings.store.bool(forKey: enabledKey)) }
+    static var pinned: String? { test != nil ? test?.pin : NessusSettings.store.string(forKey: pinKey) }
+    private static func remember(_ print: String) {
+        if test != nil { test?.pin = print } else { NessusSettings.store.set(print, forKey: pinKey) }
+    }
+    static func forget() { NessusSettings.store.removeObject(forKey: pinKey) }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              challenge.protectionSpace.host == (SelfSignedTrust.test?.host ?? ConsoleKind.securityCenter.baseURL?.host) else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        // A certificate macOS already trusts needs no exception.
+        if SecTrustEvaluateWithError(trust, nil) {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let print = SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02X", $0) }.joined(separator: ":")
+        if let pinned = SelfSignedTrust.pinned, pinned != print {
+            changed = true
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        SelfSignedTrust.remember(print)
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+}
+
 enum ConsoleError: LocalizedError {
+    case certificateChanged
     case notConfigured
     case http(Int, String)
     case api(String)
@@ -83,10 +133,12 @@ enum ConsoleError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .certificateChanged:
+            return L("Le certificat de Security Center n'est plus celui que NASLab avait retenu. Si c'est attendu, cliquez sur « Oublier le certificat » dans les réglages, puis renvoyez.")
         case .notConfigured:
             return L("Cette console n'est pas configurée. Indiquez son adresse et ses clés d'API dans les réglages, section « Consoles Tenable ».")
         case .network(let m):
-            return L("Connexion à la console impossible : %@ Si la console utilise un certificat interne, il doit être approuvé par macOS.", m)
+            return L("Connexion à la console impossible : %@ Si Security Center utilise un certificat auto-signé, cochez « Accepter un certificat auto-signé » dans les réglages.", m)
         case .api(let m):
             return L("La console a refusé la demande : %@", m)
         case .package(let m):
@@ -183,8 +235,16 @@ enum Console {
 
     // MARK: HTTP
 
+    /// Used by `--console-selftest` only: a local server and dummy keys instead of the user's console.
+    nonisolated(unsafe) static var testTarget: (url: URL, access: String, secret: String)?
+
     private static func request(_ kind: ConsoleKind, _ path: String) throws -> URLRequest {
-        guard let base = kind.baseURL, let access = Keychain.load(kind.accessAccount), let secret = Keychain.load(kind.secretAccount) else {
+        let base: URL, access: String, secret: String
+        if let t = testTarget {
+            (base, access, secret) = (t.url, t.access, t.secret)
+        } else if let b = kind.baseURL, let a = Keychain.load(kind.accessAccount), let s = Keychain.load(kind.secretAccount) {
+            (base, access, secret) = (b, a, s)
+        } else {
             throw ConsoleError.notConfigured
         }
         var req = URLRequest(url: base.appendingPathComponent(path))
@@ -200,12 +260,15 @@ enum Console {
         return req
     }
 
-    private static func send(_ req: URLRequest) async throws -> [String: Any] {
+    private static func send(_ req: URLRequest, selfSigned: Bool = false) async throws -> [String: Any] {
         let data: Data
         let response: URLResponse
+        let lenient = selfSigned && SelfSignedTrust.enabled
         do {
-            (data, response) = try await URLSession.shared.data(for: req)
+            if lenient { SelfSignedTrust.shared.changed = false }
+            (data, response) = try await (lenient ? SelfSignedTrust.shared.session : URLSession.shared).data(for: req)
         } catch {
+            if lenient && SelfSignedTrust.shared.changed { throw ConsoleError.certificateChanged }
             throw ConsoleError.network(error.localizedDescription)
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -240,7 +303,7 @@ enum Console {
     private static func scUpload(fileName: String, data: Data, context: String?) async throws -> String {
         var req = try request(.securityCenter, "rest/file/upload")
         multipart(&req, fields: context.map { ["context": $0] } ?? [:], fileName: fileName, data: data)
-        let json = try await send(req)
+        let json = try await send(req, selfSigned: true)
         guard let name = (json["response"] as? [String: Any])?["filename"] as? String, !name.isEmpty else {
             throw ConsoleError.api(L("la console n'a pas renvoyé le nom du fichier déposé"))
         }
@@ -254,7 +317,7 @@ enum Console {
         let name = try await scUpload(fileName: packageName, data: package, context: nil)
         var req = try request(.securityCenter, "rest/customPlugins/active/process")
         try json(&req, ["filename": name])
-        _ = try await send(req)
+        _ = try await send(req, selfSigned: true)
     }
 
     /// Adds a custom audit file to Security Center. Returns its identifier there.
@@ -263,7 +326,7 @@ enum Console {
         var req = try request(.securityCenter, "rest/auditFile")
         try json(&req, ["name": name, "description": "Uploaded with NASLab", "type": "",
                         "filename": uploaded, "originalFilename": fileName])
-        let json = try await send(req)
+        let json = try await send(req, selfSigned: true)
         return ((json["response"] as? [String: Any])?["id"]).map { "\($0)" } ?? ""
     }
 

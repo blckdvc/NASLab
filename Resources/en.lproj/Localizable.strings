@@ -537,7 +537,6 @@
 
 /* Publishing to a console */
 "Cette console n'est pas configurée. Indiquez son adresse et ses clés d'API dans les réglages, section « Consoles Tenable »." = "This console is not set up. Enter its address and API keys in Settings, under “Tenable consoles”.";
-"Connexion à la console impossible : %@ Si la console utilise un certificat interne, il doit être approuvé par macOS." = "Could not reach the console: %@ If the console uses an internal certificate, macOS must trust it.";
 "La console a refusé la demande : %@" = "The console rejected the request: %@";
 "Le paquet n'a pas pu être créé : %@" = "The package could not be created: %@";
 "Les clés d'API sont refusées, ou ce compte n'a pas le droit de faire cette opération." = "The API keys were rejected, or this account is not allowed to do this.";
@@ -580,3 +579,9 @@
 "Clé secrète" = "Secret key";
 "Pour publier sur des scanners gérés. Les clés d'API se créent dans la console ; elles sont gardées dans le trousseau de macOS et ne sont envoyées qu'à cette console, en HTTPS." = "To publish to managed scanners. Create the API keys in the console; they are kept in the macOS keychain and sent only to that console, over HTTPS.";
 "Supprimer les clés" = "Remove the keys";
+"Le certificat de Security Center n'est plus celui que NASLab avait retenu. Si c'est attendu, cliquez sur « Oublier le certificat » dans les réglages, puis renvoyez." = "The Security Center certificate is no longer the one NASLab remembered. If that is expected, click “Forget the Certificate” in Settings, then send again.";
+"Connexion à la console impossible : %@ Si Security Center utilise un certificat auto-signé, cochez « Accepter un certificat auto-signé » dans les réglages." = "Could not reach the console: %@ If Security Center uses a self-signed certificate, tick “Accept a self-signed certificate” in Settings.";
+"Accepter un certificat auto-signé (lab)" = "Accept a self-signed certificate (lab)";
+"Certificat retenu (SHA-256) :" = "Remembered certificate (SHA-256):";
+"Oublier le certificat" = "Forget the Certificate";
+"L'identité de Security Center n'est plus vérifiée par macOS : NASLab retient le certificat présenté au premier envoi et refuse ensuite tout autre certificat. À réserver à un lab ; sur un réseau que vous ne maîtrisez pas, vos clés d'API pourraient être interceptées lors de ce premier envoi." = "macOS no longer verifies the identity of Security Center: NASLab remembers the certificate presented on the first send and refuses any other one afterwards. Keep this for a lab; on a network you do not control, your API keys could be intercepted during that first send.";
