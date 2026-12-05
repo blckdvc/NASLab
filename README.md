@@ -1,10 +1,11 @@
-# Naslab
+# NASLab
 
-**Answer a few questions, get a finished Nessus plugin.** Naslab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. It ships 12 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
+**Answer a few questions, get a finished Nessus plugin.** NASLab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. When no generator fits, describe the check in your own words and an AI model writes the plugin. It ships 12 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
 
-Naslab is a small native Mac app for people who write a custom Nessus plugin a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
+NASLab is a small native Mac app for people who write a custom Nessus plugin a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
 
 - **Generated, not just scaffolded**: 12 kinds of check for web servers, network services, Linux and Windows; the plugin works as generated, with no line left to edit, the report texts written for you and a free script ID chosen.
+- **Or described freely**: write what you want checked in a few sentences; a Claude model writes the plugin with your own API key, and NASLab's checks review the result.
 - **Problems explained, not just flagged**: each check says what is wrong, why Nessus cares and what to write instead; one click jumps to the line.
 - **Help that follows the cursor**: put the cursor on `http_send_recv3` or `get_kb_item` and read what it does, with an example.
 - **Always know the next step**: one sentence above the code says whether to fix, test or deploy.
@@ -12,7 +13,7 @@ Naslab is a small native Mac app for people who write a custom Nessus plugin a f
 - **Deploy to every scanner in one click**: tick the scanners, read the exact commands before anything runs, get one result line per machine.
 - **English and French**, following the language of macOS.
 
-![Naslab — a plugin with its test result and no problems found](docs/screenshot-main.png)
+![NASLab — a plugin with its test result and no problems found](docs/screenshot-main.png)
 
 ### Support the project
 
@@ -45,9 +46,21 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 - Whatever you type is safe to embed: quotes and backslashes in your answers are escaped in the generated code.
 - The script ID is the next free one of your folder, inside the range reserved for custom plugins (900001–999999). A clash with another plugin of the folder is refused.
 - The generated code is commented step by step, so it stays easy to adapt.
-- Plugins are plain `.nasl` files in a folder you choose (`~/Documents/Naslab` by default). Edits are saved automatically; files changed by another app are picked up without a refresh.
+- Plugins are plain `.nasl` files in a folder you choose (`~/Documents/NASLab` by default). Edits are saved automatically; files changed by another app are picked up without a refresh.
 
-![Naslab — the new plugin assistant generating a version check from five answers](docs/screenshot-new-plugin.png)
+![NASLab — the new plugin assistant generating a version check from five answers](docs/screenshot-new-plugin.png)
+
+### Describe it freely (AI)
+
+When none of the 12 generators fits, choose **Describe it freely (AI)** at the top of the list and write what the plugin must check: where to look, what is expected, what must be reported.
+
+- The plugin is written by a Claude model (`claude-opus-5-5` by default, changeable in Settings) from your description, the script ID, the severity and the family. Nothing else is sent; your macOS account name is added to the copyright line locally.
+- The model is given NASLab's own generated plugins as examples and is told to write read-only checks with the same library functions.
+- The result goes through NASLab's checks before you see it; if they find errors, the model is asked once to correct them.
+- It needs your own Claude API key (created on platform.claude.com), entered in Settings and kept in the macOS keychain. Usage is billed to your account.
+- Always read a generated plugin before deploying it: the model can be wrong.
+
+![NASLab — describing a check freely for the AI generator](docs/screenshot-ai.png)
 
 ## Check
 
@@ -58,44 +71,45 @@ Checks run as you type, on the file being edited and on every plugin of the fold
 - **Report texts**: missing `synopsis`, `description`, `solution` or `risk_factor`; invalid `risk_factor`; missing `script_end_attributes()`.
 - **Behaviour**: a plugin that never reports anything, legacy `security_hole()`-style calls, `display()` left in, no `include`, `=` used in a condition.
 
-![Naslab — the checks panel listing the errors of an unfinished plugin](docs/screenshot-checks.png)
+![NASLab — the checks panel listing the errors of an unfinished plugin](docs/screenshot-checks.png)
 
 ## Understand
 
 The Help tab explains the function under the cursor (signature, what it does, an example), recalls the four parts of a plugin and lists the NASL operators that surprise people coming from other languages (`><`, `>!<`, `=~`, raw and interpreted strings).
 
-![Naslab — the help panel explaining http_send_recv3 while a test runs](docs/screenshot-help.png)
+![NASLab — the help panel explaining http_send_recv3 while a test runs](docs/screenshot-help.png)
 
 ## Test
 
-- Enter a target at the bottom of the window and press **Test** (⌘R): Naslab runs `nasl -t <target>` on the plugin and streams the output. ⌘. stops it.
+- Enter a target at the bottom of the window and press **Test** (⌘R): NASLab runs `nasl -t <target>` on the plugin and streams the output. ⌘. stops it.
 - Nessus can be on this Mac or on another machine: in that case the plugin is copied with `scp` and run through `ssh`.
-- When a command fails, Naslab adds one sentence that says what to do (SSH key refused, sudo asking for a password, unreachable host, syntax error…).
+- When a command fails, NASLab adds one sentence that says what to do (SSH key refused, sudo asking for a password, unreachable host, syntax error…).
 - Only test against machines you are allowed to test.
 
-![Naslab — a failed test with the syntax error reported by nasl](docs/screenshot-failed.png)
+![NASLab — a failed test with the syntax error reported by nasl](docs/screenshot-failed.png)
 
 ## Deploy
 
 - **Deploy** (⇧⌘D) lists the exact commands before running them: copy into the Nessus plugins folder, then, if you leave the box ticked, stop Nessus, rebuild the plugin database (`nessusd -R`) and start it again.
 - A plugin with errors cannot be deployed.
 - **Several scanners at once**: list your other Nessus scanners in Settings (one SSH host per line) and the sheet offers them as destinations. They are handled one after the other; a failure on one does not stop the next, and a summary says which scanners are up to date.
-- On this Mac the commands need administrator rights: macOS shows its own password prompt, Naslab never sees the password.
+- On this Mac the commands need administrator rights: macOS shows its own password prompt, NASLab never sees the password.
 
-![Naslab — the deployment sheet listing the commands that will be run](docs/screenshot-deploy.png)
+![NASLab — the deployment sheet listing the commands that will be run](docs/screenshot-deploy.png)
 
-![Naslab — the result of a deployment](docs/screenshot-deployed.png)
+![NASLab — the result of a deployment](docs/screenshot-deployed.png)
 
-![Naslab — the summary of a deployment to four scanners, one of them unreachable](docs/screenshot-fleet.png)
+![NASLab — the summary of a deployment to four scanners, one of them unreachable](docs/screenshot-fleet.png)
 
 ## Settings
 
 - Where Nessus is: on this Mac (paths of `nasl`, the plugins folder and `nessusd`) or on another machine (SSH host, remote paths, sudo or not).
 - Trusted mode (`nasl -X`), needed for unsigned plugins that use the network.
 - The other scanners that receive plugins on deployment, with their remote paths.
+- AI generation: the Claude API key (stored in the keychain) and the model.
 - The working folder.
 
-![Naslab — the settings window](docs/screenshot-settings.png)
+![NASLab — the settings window](docs/screenshot-settings.png)
 
 ## Keyboard shortcuts
 
@@ -118,13 +132,13 @@ The Help tab explains the function under the cursor (signature, what it does, an
 - The window remembers its size and position; the zoom (70 % to 200 %) is remembered and applies to the whole interface.
 - Updates are delivered with Sparkle (**Check for Updates…**).
 
-![Naslab — the About window](docs/screenshot-about.png)
+![NASLab — the About window](docs/screenshot-about.png)
 
 ## Install
 
-Download `Naslab-x.y.z.zip` from the releases, unzip it and move `Naslab.app` to Applications. The app is signed but not notarized: the first time, right-click it and choose **Open**, or allow it in System Settings › Privacy & Security.
+Download `NASLab-x.y.z.zip` from the releases, unzip it and move `NASLab.app` to Applications. The app is signed but not notarized: the first time, right-click it and choose **Open**, or allow it in System Settings › Privacy & Security.
 
-Naslab needs no special permission. To test and deploy it needs Nessus, either on this Mac or on a machine you can reach with `ssh` using a key.
+NASLab needs no special permission. To test and deploy it needs Nessus, either on this Mac or on a machine you can reach with `ssh` using a key.
 
 ## Build
 
@@ -134,30 +148,30 @@ Requires Xcode command line tools (Swift 5.9 or later).
 ./build.sh
 ```
 
-The app is assembled in `build/Naslab.app`. The signing identity is read from a local `.identite` file (one line, the certificate name); without it the app is signed ad hoc.
+The app is assembled in `build/NASLab.app`. The signing identity is read from a local `.identite` file (one line, the certificate name); without it the app is signed ad hoc.
 
-`build/Naslab.app/Contents/MacOS/Naslab --check-templates` generates every kind of plugin, with ordinary and with hostile answers, and runs the checks on the result.
+`build/NASLab.app/Contents/MacOS/NASLab --check-templates` generates every kind of plugin, with ordinary and with hostile answers, and runs the checks on the result.
 
-Demo mode shows invented plugins and never reads, runs or installs anything: `open build/Naslab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed|fleet` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
+Demo mode shows invented plugins and never reads, runs or installs anything: `open build/NASLab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed|fleet` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
 
 ## Release
 
 ```bash
-./release.sh 0.2.0
+./release.sh 0.4.0
 ```
 
 Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and creates the GitHub release.
 
 ## Known limits
 
-- Naslab has been checked on its own screens and checks; the test and deploy commands have not yet been run against a real Nessus installation, so the default paths and `nasl` flags may need adjusting in Settings.
+- NASLab has been checked on its own screens and checks; the test and deploy commands have not yet been run against a real Nessus installation, so the default paths and `nasl` flags may need adjusting in Settings.
 - The checks are static and deliberately simple: they catch structure and metadata mistakes, not every NASL error. `nasl` remains the judge.
-- The generated plugins use functions and audit messages of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`, `ver_compare`…) whose names can vary between Nessus versions; they pass Naslab's own checks but have not been run by `nasl`.
-- Generation is rule-based: it covers the 12 kinds of check above, not a free-form description.
+- The generated plugins use functions and audit messages of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`, `ver_compare`…) whose names can vary between Nessus versions. Their names, arguments and audit messages were compared with a public 2017 copy of the Nessus libraries, and they pass NASLab's own checks, but they have not been run by `nasl`.
+- AI generation depends on an outside service and on your API key; its output is reviewed by the static checks only and may call functions that your Nessus version does not have. It has been checked in demo mode, not yet against the live API.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
-- Naslab is an independent tool, not affiliated with the publisher of Nessus.
+- NASLab is an independent tool, not affiliated with the publisher of Nessus.
 
 ## Project layout
 
@@ -169,6 +183,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 | `Sources/Naslab/CodeEditor.swift` | Editor: colours, line numbers, problem markers |
 | `Sources/Naslab/Tokenizer.swift`, `Linter.swift` | NASL tokenizer and checks |
 | `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin generators and function reference |
+| `Sources/Naslab/AIGenerator.swift` | Plugin generation from a description with the Claude API, API key in the keychain |
 | `Sources/Naslab/Engine.swift` | Test and deployment commands, local or over SSH |
 | `Sources/Naslab/AppState.swift` | Working folder, editing, autosave |
 | `Sources/Naslab/DemoData.swift` | Invented data for demo mode |

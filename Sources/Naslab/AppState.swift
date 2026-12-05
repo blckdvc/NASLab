@@ -80,7 +80,7 @@ final class AppState: ObservableObject {
             if let path = d.string(forKey: "workspacePath") {
                 workspace = URL(fileURLWithPath: path)
             } else {
-                workspace = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Naslab")
+                workspace = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/NASLab")
             }
             openWorkspace()
         }
@@ -238,13 +238,29 @@ final class AppState: ObservableObject {
     }
 
     func createPlugin(_ spec: PluginSpec) {
-        var name = spec.fileName
+        addPlugin(fileName: spec.fileName, source: spec.template.render(spec))
+    }
+
+    /// Adds a plugin written by the AI generator; the file is named after its script_name.
+    func createPlugin(aiSource source: String, scriptID: Int) {
+        var spec = PluginSpec()
+        spec.scriptID = scriptID
+        if let r = source.range(of: #"script_name\s*\(\s*(english\s*:\s*)?["']([^"']+)["']"#, options: .regularExpression) {
+            let call = String(source[r])
+            if let q = call.firstIndex(where: { $0 == "\"" || $0 == "'" }) {
+                spec.name = String(call[call.index(after: q)...].dropLast())
+            }
+        }
+        addPlugin(fileName: spec.fileName, source: source)
+    }
+
+    private func addPlugin(fileName: String, source: String) {
+        var name = fileName
         var n = 2
         while plugins.contains(where: { $0.name == name }) {
-            name = spec.fileName.replacingOccurrences(of: ".nasl", with: "_\(n).nasl")
+            name = fileName.replacingOccurrences(of: ".nasl", with: "_\(n).nasl")
             n += 1
         }
-        let source = spec.template.render(spec)
         if Demo.enabled {
             demoFiles[name] = source
             rebuildDemoList()
@@ -256,6 +272,11 @@ final class AppState: ObservableObject {
         }
         select(name)
         inspectorTab = .checks
+    }
+
+    /// Script IDs already used in the folder, for the AI generator's own review.
+    var usedIDs: [Int: String] {
+        Dictionary(plugins.compactMap { p in p.scriptID.map { ($0, p.name) } }, uniquingKeysWith: { a, _ in a })
     }
 
     func trashSelected() {
@@ -413,7 +434,7 @@ final class AppState: ObservableObject {
     static func hint(for output: String, host: String? = nil) -> String {
         let o = output.lowercased()
         if o.contains("permission denied (publickey") || o.contains("permission denied, please try again") {
-            return L("La connexion SSH a été refusée : Naslab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal.", host ?? NessusSettings.load().sshHost)
+            return L("La connexion SSH a été refusée : NASLab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal.", host ?? NessusSettings.load().sshHost)
         }
         if o.contains("a password is required") || o.contains("a terminal is required") {
             return L("sudo demande un mot de passe sur la machine distante. Connectez-vous avec un compte qui peut lancer sudo sans mot de passe, ou en root en décochant « Utiliser sudo ».")

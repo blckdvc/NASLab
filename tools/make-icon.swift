@@ -1,4 +1,4 @@
-// Draws the Naslab icon (1024 px PNG): a flask holding a pair of braces.
+// Draws the NASLab icon (1024 px PNG): a flask holding a pair of braces.
 // Usage: swift tools/make-icon.swift <output.png>
 import AppKit
 

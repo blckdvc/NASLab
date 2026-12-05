@@ -1,7 +1,7 @@
-// Prints the CGWindowID of the largest on-screen window of an app (default: Naslab), optionally matching a title.
+// Prints the CGWindowID of the largest on-screen window of an app (default: NASLab), optionally matching a title.
 import CoreGraphics
 import Foundation
-let owner = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Naslab"
+let owner = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "NASLab"
 let pick = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "largest"
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 var wins: [(Int, Double)] = []

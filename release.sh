@@ -13,12 +13,12 @@ git diff --quiet || git commit -am "Release $VERSION"
 ./build.sh "$VERSION"
 
 rm -rf dist && mkdir dist
-ditto -c -k --keepParent build/Naslab.app "dist/Naslab-$VERSION.zip"
+ditto -c -k --keepParent build/NASLab.app "dist/NASLab-$VERSION.zip"
 "$SPARKLE/generate_appcast" dist \
-  --download-url-prefix "https://github.com/blckdvc/Naslab/releases/download/v$VERSION/"
+  --download-url-prefix "https://github.com/blckdvc/NASLab/releases/download/v$VERSION/"
 
 git tag "v$VERSION"
 git push origin main "v$VERSION"
-gh release create "v$VERSION" "dist/Naslab-$VERSION.zip" dist/appcast.xml \
-  --repo blckdvc/Naslab --title "Naslab $VERSION" --generate-notes
+gh release create "v$VERSION" "dist/NASLab-$VERSION.zip" dist/appcast.xml \
+  --repo blckdvc/NASLab --title "NASLab $VERSION" --generate-notes
 echo "Released $VERSION"

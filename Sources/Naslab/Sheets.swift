@@ -8,6 +8,13 @@ struct NewPluginSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var spec = PluginSpec()
     @State private var didInit = false
+    @Environment(\.openSettings) private var openSettings
+    @State private var aiMode = false
+    @State private var aiText = ""
+    @State private var aiBusy = false
+    @State private var aiError: String?
+    @State private var aiTask: Task<Void, Never>?
+    @State private var hasKey = APIKeyStore.hasKey
 
     private var idProblem: String? {
         if !Linter.customIDRange.contains(spec.scriptID) { return L("L'identifiant doit être compris entre 900001 et 999999.") }
@@ -32,6 +39,7 @@ struct NewPluginSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5 * z) {
                         Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                        aiRow.padding(.top, 4 * z)
                         ForEach(TemplateGroup.allCases) { group in
                             Text(group.title).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
                                 .textCase(.uppercase).padding(.top, 7 * z)
@@ -46,77 +54,37 @@ struct NewPluginSheet: View {
 
                 Divider()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 9 * z) {
-                        Text(spec.template.summary).zfont(12).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text("2. Les détails du test").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
-                        ForEach(spec.template.fields) { f in
-                            field(f.label, f.hint.isEmpty ? nil : f.hint) {
-                                if f.options.isEmpty {
-                                    TextField("", text: binding(f.key), prompt: Text(verbatim: f.fallback))
-                                        .font(.system(size: 12 * z, design: .monospaced))
-                                        .frame(maxWidth: f.short ? 110 * z : .infinity)
-                                } else {
-                                    Picker("", selection: Binding(
-                                        get: { spec.values[f.key] ?? f.options[0].0 },
-                                        set: { spec.values[f.key] = $0 })) {
-                                        ForEach(f.options, id: \.0) { Text($0.1).tag($0.0) }
-                                    }
-                                    .labelsHidden().frame(maxWidth: 240 * z, alignment: .leading)
-                                }
-                            }
-                        }
-
-                        Text("3. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 6 * z)
-                        field(L("Nom"), L("le seul champ obligatoire")) { TextField("", text: $spec.name) }
-                        HStack(alignment: .top, spacing: 10 * z) {
-                            field(L("Identifiant"), nil) {
-                                TextField("", value: $spec.scriptID, format: .number.grouping(.never))
-                                    .frame(width: 90 * z)
-                            }
-                            field(L("Sévérité"), nil) {
-                                Picker("", selection: $spec.risk) {
-                                    ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
-                                }
-                                .labelsHidden().frame(width: 110 * z)
-                            }
-                            field(L("Famille"), nil) { TextField("", text: $spec.family) }
-                        }
-                        if let idProblem {
-                            Text(idProblem).zfont(11).foregroundStyle(.red)
-                        }
-                        field(L("Résumé"), nil) {
-                            TextField("", text: $spec.synopsis, prompt: Text(verbatim: auto.synopsis), axis: .vertical).lineLimit(1...2)
-                        }
-                        field(L("Description"), nil) {
-                            TextField("", text: $spec.description, prompt: Text(verbatim: auto.description), axis: .vertical).lineLimit(2...3)
-                        }
-                        field(L("Solution"), nil) {
-                            TextField("", text: $spec.solution, prompt: Text(verbatim: auto.solution), axis: .vertical).lineLimit(1...2)
-                        }
-                        Text("Laissez un champ vide pour garder la proposition en gris. Les textes du rapport s'écrivent en anglais dans Nessus, et tout reste modifiable ensuite dans le code.")
-                            .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12.5 * z))
-                    .padding(16 * z)
+                Group {
+                    if aiMode { aiPane } else { rulesPane(auto) }
                 }
                 .frame(width: 450 * z)
             }
             .frame(height: 560 * z)
             Divider()
             HStack {
-                Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
-                Spacer()
-                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Générer le plugin") {
-                    state.createPlugin(spec)
-                    dismiss()
+                if aiMode {
+                    if aiBusy {
+                        ProgressView().controlSize(.small)
+                        Text("Le modèle écrit le plugin… cela peut prendre une minute.").zfont(11).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(idProblem != nil || spec.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                Spacer()
+                Button("Annuler") { aiTask?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                if aiMode {
+                    Button("Générer avec l'IA") { generateWithAI() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(aiBusy || !hasKey || idProblem != nil
+                                  || aiText.trimmingCharacters(in: .whitespacesAndNewlines).count < 10)
+                } else {
+                    Button("Générer le plugin") {
+                        state.createPlugin(spec)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(idProblem != nil || spec.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
             }
             .padding(14 * z)
         }
@@ -129,14 +97,194 @@ struct NewPluginSheet: View {
                 spec.template = .httpVersion
                 spec.name = "Wrenfield Server Outdated"
                 spec.values = ["product": "Wrenfield Server", "regex": "Server: Wrenfield/([0-9.]+)", "fix": "2.4.1", "port": "8080"]
+                if UserDefaults.standard.bool(forKey: "demoAI") {
+                    aiMode = true
+                    spec.risk = "High"
+                    aiText = DemoData.aiDescription
+                }
             }
+        }
+    }
+
+    private func rulesPane(_ auto: (synopsis: String, description: String, solution: String)) -> some View {
+        let z = zoom.factor
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 9 * z) {
+                Text(spec.template.summary).zfont(12).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("2. Les détails du test").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
+                ForEach(spec.template.fields) { f in
+                    field(f.label, f.hint.isEmpty ? nil : f.hint) {
+                        if f.options.isEmpty {
+                            TextField("", text: binding(f.key), prompt: Text(verbatim: f.fallback))
+                                .font(.system(size: 12 * z, design: .monospaced))
+                                .frame(maxWidth: f.short ? 110 * z : .infinity)
+                        } else {
+                            Picker("", selection: Binding(
+                                get: { spec.values[f.key] ?? f.options[0].0 },
+                                set: { spec.values[f.key] = $0 })) {
+                                ForEach(f.options, id: \.0) { Text($0.1).tag($0.0) }
+                            }
+                            .labelsHidden().frame(maxWidth: 240 * z, alignment: .leading)
+                        }
+                    }
+                }
+
+                Text("3. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 6 * z)
+                field(L("Nom"), L("le seul champ obligatoire")) { TextField("", text: $spec.name) }
+                HStack(alignment: .top, spacing: 10 * z) {
+                    field(L("Identifiant"), nil) {
+                        TextField("", value: $spec.scriptID, format: .number.grouping(.never))
+                            .frame(width: 90 * z)
+                    }
+                    field(L("Sévérité"), nil) {
+                        Picker("", selection: $spec.risk) {
+                            ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().frame(width: 110 * z)
+                    }
+                    field(L("Famille"), nil) { TextField("", text: $spec.family) }
+                }
+                if let idProblem {
+                    Text(idProblem).zfont(11).foregroundStyle(.red)
+                }
+                field(L("Résumé"), nil) {
+                    TextField("", text: $spec.synopsis, prompt: Text(verbatim: auto.synopsis), axis: .vertical).lineLimit(1...2)
+                }
+                field(L("Description"), nil) {
+                    TextField("", text: $spec.description, prompt: Text(verbatim: auto.description), axis: .vertical).lineLimit(2...3)
+                }
+                field(L("Solution"), nil) {
+                    TextField("", text: $spec.solution, prompt: Text(verbatim: auto.solution), axis: .vertical).lineLimit(1...2)
+                }
+                Text("Laissez un champ vide pour garder la proposition en gris. Les textes du rapport s'écrivent en anglais dans Nessus, et tout reste modifiable ensuite dans le code.")
+                    .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12.5 * z))
+            .padding(16 * z)
+        }
+    }
+
+    private var aiRow: some View {
+        let z = zoom.factor
+        return Button {
+            aiMode = true
+            hasKey = APIKeyStore.hasKey
+        } label: {
+            HStack(spacing: 9 * z) {
+                Image(systemName: "sparkles").font(.system(size: 14 * z))
+                    .frame(width: 22 * z).foregroundStyle(aiMode ? Color.accentColor : .secondary)
+                VStack(alignment: .leading, spacing: 1 * z) {
+                    Text("Décrire librement (IA)").zfont(12.5, weight: aiMode ? .semibold : .regular)
+                    Text("Un modèle d'IA écrit le plugin à partir de votre description.").zfont(10.5).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9 * z).padding(.vertical, 6 * z)
+            .background(RoundedRectangle(cornerRadius: 7 * z)
+                .fill(aiMode ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7 * z).stroke(aiMode ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var aiPane: some View {
+        let z = zoom.factor
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 9 * z) {
+                Text("Décrivez le contrôle avec vos mots, en français ou en anglais. Le plugin est écrit par un modèle d'IA, puis relu par les vérifications de NASLab.")
+                    .zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
+                Text("2. Ce que le plugin doit vérifier").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
+                TextEditor(text: $aiText)
+                    .font(.system(size: 12.5 * z))
+                    .frame(height: 170 * z)
+                    .padding(4 * z)
+                    .background(RoundedRectangle(cornerRadius: 6 * z).fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 6 * z).stroke(Color(nsColor: .separatorColor)))
+                    .disabled(aiBusy)
+                Text("Dites où regarder (page web, port, commande, fichier, clé de registre), ce qui est attendu et ce qui doit être signalé.")
+                    .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
+                Text("3. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 6 * z)
+                HStack(alignment: .top, spacing: 10 * z) {
+                    field(L("Identifiant"), nil) {
+                        TextField("", value: $spec.scriptID, format: .number.grouping(.never)).frame(width: 90 * z)
+                    }
+                    field(L("Sévérité"), nil) {
+                        Picker("", selection: $spec.risk) {
+                            ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().frame(width: 110 * z)
+                    }
+                    field(L("Famille"), nil) { TextField("", text: $spec.family) }
+                }
+                if let idProblem { Text(idProblem).zfont(11).foregroundStyle(.red) }
+                Text("Le nom et les textes du rapport sont rédigés par le modèle ; tout reste modifiable ensuite dans le code.")
+                    .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
+                if !hasKey {
+                    aiNotice("key.fill", .orange, L("Aucune clé d'API n'est enregistrée. Ajoutez-la dans les réglages, section « Génération par IA ».")) {
+                        Button("Réglages…") { dismiss(); openSettings() }
+                    }
+                }
+                if let aiError {
+                    aiNotice("xmark.circle.fill", .red, aiError) { EmptyView() }
+                }
+                Text(L("Seuls votre description et les trois champs ci-dessus sont envoyés à l'API Claude d'Anthropic (modèle %@) ; l'usage est facturé sur votre compte. Relisez toujours un plugin généré avant de le déployer.", AIGenerator.model))
+                    .zfont(10.5).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true).padding(.top, 2 * z)
+            }
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12.5 * z))
+            .padding(16 * z)
+        }
+    }
+
+    private func aiNotice<Extra: View>(_ icon: String, _ color: Color, _ text: String, @ViewBuilder extra: () -> Extra) -> some View {
+        HStack(alignment: .top, spacing: 8 * zoom.factor) {
+            Image(systemName: icon).foregroundStyle(color).font(.system(size: 13 * zoom.factor))
+            Text(text).zfont(12).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            extra()
+        }
+        .padding(9 * zoom.factor)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 7 * zoom.factor).fill(color.opacity(0.1)))
+    }
+
+    private func generateWithAI() {
+        var request = AIRequest()
+        request.description = aiText
+        request.scriptID = spec.scriptID
+        request.risk = spec.risk
+        request.family = spec.family
+        request.author = spec.author
+        let used = state.usedIDs
+        aiBusy = true
+        aiError = nil
+        aiTask = Task {
+            do {
+                let source = Demo.enabled ? try await DemoData.simulateAI(request)
+                                          : try await AIGenerator.generate(request, otherIDs: used)
+                guard !Task.isCancelled else { return }
+                state.createPlugin(aiSource: source, scriptID: request.scriptID)
+                dismiss()
+            } catch {
+                guard !Task.isCancelled else { return }
+                aiError = error.localizedDescription
+            }
+            aiBusy = false
         }
     }
 
     private func templateRow(_ t: PluginTemplate) -> some View {
         let z = zoom.factor
-        let on = spec.template == t
+        let on = !aiMode && spec.template == t
         return Button {
+            aiMode = false
             spec.template = t
             spec.values = [:]
         } label: {
@@ -240,7 +388,7 @@ struct DeploySheet: View {
             .overlay(RoundedRectangle(cornerRadius: 6 * z).stroke(Color(nsColor: .separatorColor)))
 
             if settings.mode == .local && mainChosen {
-                Text("macOS vous demandera votre mot de passe administrateur : Naslab ne le voit jamais.")
+                Text("macOS vous demandera votre mot de passe administrateur : NASLab ne le voit jamais.")
                     .zfont(11).foregroundStyle(.secondary)
             }
             if targets.count > 1 {
@@ -292,6 +440,9 @@ struct SettingsView: View {
     @AppStorage("useSudo", store: NessusSettings.store) private var useSudo = true
     @AppStorage("trustedMode", store: NessusSettings.store) private var trustedMode = true
     @AppStorage("scannerHosts", store: NessusSettings.store) private var scannerHosts = ""
+    @AppStorage("aiModel") private var aiModel = ""
+    @State private var keyDraft = ""
+    @State private var hasKey = APIKeyStore.hasKey
 
     var body: some View {
         let z = zoom.factor
@@ -340,6 +491,29 @@ struct SettingsView: View {
                 Text("Nécessaire pour qu'un plugin non signé puisse utiliser toutes les fonctions de Nessus, comme les connexions réseau.")
                     .zfont(11).foregroundStyle(.secondary)
             }
+            Section(L("Génération par IA")) {
+                if hasKey {
+                    HStack {
+                        status(true, ok: L("Une clé d'API est enregistrée dans le trousseau."), ko: "")
+                        Spacer()
+                        Button("Supprimer la clé") { APIKeyStore.delete(); hasKey = APIKeyStore.hasKey }
+                            .disabled(Demo.enabled)
+                    }
+                } else {
+                    HStack {
+                        SecureField(L("Clé d'API Claude"), text: $keyDraft, prompt: Text(verbatim: "sk-ant-…"))
+                        Button("Enregistrer") {
+                            APIKeyStore.save(keyDraft)
+                            keyDraft = ""
+                            hasKey = APIKeyStore.hasKey
+                        }
+                        .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                TextField(L("Modèle"), text: $aiModel, prompt: Text(verbatim: AIGenerator.defaultModel))
+                Text("Sert à écrire un plugin à partir d'une description libre. La clé se crée sur platform.claude.com ; elle est gardée dans le trousseau de macOS et n'est envoyée qu'à l'API d'Anthropic. L'usage est facturé sur votre compte.")
+                    .zfont(11).foregroundStyle(.secondary)
+            }
             Section(L("Dossier de travail")) {
                 HStack {
                     Text(state.workspace.path).zfont(11.5, design: .monospaced).lineLimit(1).truncationMode(.middle)
@@ -377,7 +551,7 @@ struct AboutView: View {
         let z = zoom.factor
         VStack(spacing: 10 * z) {
             Image(nsImage: appIconImage()).resizable().frame(width: 96 * z, height: 96 * z)
-            Text("Naslab \(version)").zfont(18, weight: .semibold)
+            Text("NASLab \(version)").zfont(18, weight: .semibold)
             Text("Écrire, vérifier, tester et déployer des plugins NASL personnalisés pour Nessus.")
                 .zfont(12.5).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Text("par blckdvc").zfont(12).foregroundStyle(.secondary)
@@ -393,7 +567,7 @@ struct AboutView: View {
                 }
             }
             .buttonStyle(.plain)
-            Text("Inclut Sparkle, sous sa propre licence. Naslab est un outil indépendant ; Nessus et NASL appartiennent à leur éditeur.")
+            Text("Inclut Sparkle, sous sa propre licence. NASLab est un outil indépendant ; Nessus et NASL appartiennent à leur éditeur.")
                 .zfont(10.5).foregroundStyle(.tertiary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4 * z)
             Button("OK") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4 * z)

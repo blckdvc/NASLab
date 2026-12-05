@@ -115,13 +115,13 @@ struct Sidebar: View {
                     Image(nsImage: appIconImage())
                         .resizable()
                         .frame(width: 26 * z, height: 26 * z)
-                    Text("Naslab").zfont(15, weight: .semibold)
+                    Text("NASLab").zfont(15, weight: .semibold)
                     Spacer()
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("À propos de Naslab")
+            .help("À propos de NASLab")
             .padding(.horizontal, 12 * z)
             .padding(.vertical, 10 * z)
 
@@ -185,7 +185,7 @@ struct EmptyState: View {
         VStack(spacing: 14 * z) {
             Image(systemName: "doc.badge.plus").font(.system(size: 44 * z)).foregroundStyle(.secondary)
             Text("Aucun plugin pour l'instant").zfont(18, weight: .semibold)
-            Text("Créez votre premier plugin à partir d'un modèle : Naslab remplit la description, choisit un identifiant libre et vous laisse le test à adapter.")
+            Text("Créez votre premier plugin à partir d'un modèle : NASLab remplit la description, choisit un identifiant libre et vous laisse le test à adapter.")
                 .zfont(13).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420 * z)
             Button { state.sheet = .newPlugin } label: {
                 Text("Nouveau plugin…").zfont(13)

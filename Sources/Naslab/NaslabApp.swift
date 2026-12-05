@@ -44,7 +44,7 @@ struct NaslabApp: App {
     @StateObject private var state = AppState.shared
     @StateObject private var zoom = Zoom.shared
 
-    /// `Naslab --check-templates [folder]` generates every template (with default and with hostile answers),
+    /// `NASLab --check-templates [folder]` generates every template (with default and with hostile answers),
     /// runs the checks on the result and exits: 0 when all are clean. With a folder, the plugins are written there.
     init() {
         let args = CommandLine.arguments
@@ -74,14 +74,14 @@ struct NaslabApp: App {
     }
 
     var body: some Scene {
-        Window("Naslab", id: "main") {
+        Window("NASLab", id: "main") {
             ContentView()
                 .environmentObject(state)
                 .environmentObject(zoom)
         }
         .commands { AppCommands(state: state, zoom: zoom) }
 
-        Window(L("À propos de Naslab"), id: "about") {
+        Window(L("À propos de NASLab"), id: "about") {
             AboutView().environmentObject(zoom)
         }
         .windowResizability(.contentSize)
@@ -106,14 +106,14 @@ struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Ouvrir Naslab") { show() }
+        Button("Ouvrir NASLab") { show() }
         Button("Nouveau plugin…") { show(); state.sheet = .newPlugin }
         Divider()
-        Button("À propos de Naslab") { openWindow(id: "about"); NSApp.activate(ignoringOtherApps: true) }
+        Button("À propos de NASLab") { openWindow(id: "about"); NSApp.activate(ignoringOtherApps: true) }
         Button("Rechercher les mises à jour…") { Updater.shared.check() }
             .disabled(!Updater.shared.available)
         Divider()
-        Button("Quitter Naslab") { NSApp.terminate(nil) }
+        Button("Quitter NASLab") { NSApp.terminate(nil) }
     }
 
     private func show() {
@@ -129,7 +129,7 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button("À propos de Naslab") { openWindow(id: "about") }
+            Button("À propos de NASLab") { openWindow(id: "about") }
             Button("Rechercher les mises à jour…") { Updater.shared.check() }
                 .disabled(!Updater.shared.available)
         }

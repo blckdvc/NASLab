@@ -452,7 +452,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
 
             # 3. Compare the banner with the pattern.
             if (!preg(pattern:\(nq(v("regex"))), string:banner, icase:TRUE))
-              audit(AUDIT_LISTEN_NOT_VULN, "The service", port);
+              audit(AUDIT_LISTEN_NOT_VULN, "service", port);
 
             # 4. Report the finding.
             report = '\\nThe remote service returned the following banner :\\n\\n  ' + chomp(banner) + '\\n';
@@ -670,7 +670,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         return """
         #
         # \(name)
-        # Custom plugin generated with Naslab (\(rawValue)).
+        # Custom plugin generated with NASLab (\(rawValue)).
         #
 
         include("compat.inc");

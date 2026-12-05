@@ -7,7 +7,7 @@
 "Déploiement" = "Deployment";
 "Le plugin est installé. Il apparaîtra dans Nessus sous sa famille dès que le service aura redémarré." = "The plugin is installed. It will show up in Nessus under its family once the service has restarted.";
 "Échec (code %d)." = "Failed (code %d).";
-"La connexion SSH a été refusée : Naslab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal." = "The SSH connection was refused: Naslab connects without a password, using an SSH key. Check that “ssh %@” works in Terminal.";
+"La connexion SSH a été refusée : NASLab se connecte sans mot de passe, avec une clé SSH. Vérifiez que « ssh %@ » fonctionne dans le Terminal." = "The SSH connection was refused: NASLab connects without a password, using an SSH key. Check that “ssh %@” works in Terminal.";
 "sudo demande un mot de passe sur la machine distante. Connectez-vous avec un compte qui peut lancer sudo sans mot de passe, ou en root en décochant « Utiliser sudo »." = "sudo asks for a password on the remote machine. Connect with an account that can run sudo without a password, or as root with “Use sudo” unticked.";
 "La machine est injoignable. Vérifiez le nom d'hôte et le réseau." = "The machine cannot be reached. Check the host name and the network.";
 "Vous avez annulé la demande de mot de passe : rien n'a été installé." = "You cancelled the password prompt: nothing was installed.";
@@ -43,7 +43,7 @@
 "Annuler" = "Cancel";
 "Vous pourrez le récupérer depuis la corbeille du Finder." = "You can get it back from the Trash in the Finder.";
 "Aucun plugin pour l'instant" = "No plugins yet";
-"Créez votre premier plugin à partir d'un modèle : Naslab remplit la description, choisit un identifiant libre et vous laisse le test à adapter." = "Create your first plugin from a template: Naslab fills in the description, picks a free ID and leaves you the test to adapt.";
+"Créez votre premier plugin à partir d'un modèle : NASLab remplit la description, choisit un identifiant libre et vous laisse le test à adapter." = "Create your first plugin from a template: NASLab fills in the description, picks a free ID and leaves you the test to adapt.";
 "Nouveau plugin…" = "New Plugin…";
 "Résultat" = "Output";
 "Cible" = "Target";
@@ -59,7 +59,7 @@
 "Arrêter la commande en cours" = "Stop the running command";
 "Exécuter le plugin contre la cible avec nasl" = "Run the plugin against the target with nasl";
 "Installer le plugin dans Nessus" = "Install the plugin into Nessus";
-"À propos de Naslab" = "About Naslab";
+"À propos de NASLab" = "About NASLab";
 "La machine contre laquelle le plugin est testé. N'utilisez qu'une machine que vous êtes autorisé à tester." = "The machine the plugin is tested against. Only use a machine you are allowed to test.";
 "Réglages de Nessus" = "Nessus settings";
 "Aller à la ligne" = "Go to the line";
@@ -169,9 +169,9 @@
 "« = » dans une condition" = "“=” in a condition";
 "Un seul « = » affecte une valeur au lieu de comparer. Pour comparer, écrivez « == »." = "A single “=” assigns a value instead of comparing. To compare, write “==”.";
 
-"Ouvrir Naslab" = "Open Naslab";
+"Ouvrir NASLab" = "Open NASLab";
 "Rechercher les mises à jour…" = "Check for Updates…";
-"Quitter Naslab" = "Quit Naslab";
+"Quitter NASLab" = "Quit NASLab";
 "Ouvrir la fenêtre principale" = "Open Main Window";
 "Agrandir" = "Zoom In";
 "Réduire" = "Zoom Out";
@@ -218,7 +218,7 @@
 "Reconstruire la base de plugins et redémarrer Nessus" = "Rebuild the plugin database and restart Nessus";
 "Nécessaire pour que le plugin apparaisse. Attention : le redémarrage interrompt les scans en cours." = "Needed for the plugin to show up. Careful: restarting interrupts running scans.";
 "Commandes qui seront exécutées" = "Commands that will be run";
-"macOS vous demandera votre mot de passe administrateur : Naslab ne le voit jamais." = "macOS will ask for your administrator password: Naslab never sees it.";
+"macOS vous demandera votre mot de passe administrateur : NASLab ne le voit jamais." = "macOS will ask for your administrator password: NASLab never sees it.";
 "Réglages…" = "Settings…";
 "sur ce Mac" = "on this Mac";
 "sur une autre machine (SSH)" = "on another machine (SSH)";
@@ -228,7 +228,7 @@
 "Écrire, vérifier, tester et déployer des plugins NASL personnalisés pour Nessus." = "Write, check, test and deploy custom NASL plugins for Nessus.";
 "par blckdvc" = "by blckdvc";
 "Libre et open source — si le cœur vous en dit, offrez-moi quelques tokens :" = "Free & open-source — if you feel like it, buy me a few tokens:";
-"Inclut Sparkle, sous sa propre licence. Naslab est un outil indépendant ; Nessus et NASL appartiennent à leur éditeur." = "Includes Sparkle, under its own license. Naslab is an independent tool; Nessus and NASL belong to their publisher.";
+"Inclut Sparkle, sous sa propre licence. NASLab est un outil indépendant ; Nessus et NASL appartiennent à leur éditeur." = "Includes Sparkle, under its own license. NASLab is an independent tool; Nessus and NASL belong to their publisher.";
 "Vérification web (HTTP)" = "Web check (HTTP)";
 "Bannière d'un service TCP" = "TCP service banner";
 "Commande locale par SSH" = "Local command over SSH";
@@ -316,3 +316,32 @@
 "Élément à lire" = "Item to read";
 "Texte à y chercher" = "Text to look for in it";
 "laisser vide pour signaler dès que l'élément existe" = "leave empty to report as soon as the item exists";
+
+/* AI generation */
+"Aucune clé d'API n'est enregistrée. Ajoutez-la dans les réglages, section « Génération par IA »." = "No API key is saved. Add one in Settings, under “AI generation”.";
+"Le modèle a refusé cette demande. Reformulez la description du contrôle." = "The model declined this request. Rephrase the description of the check.";
+"La réponse a été coupée avant la fin. Décrivez un contrôle plus simple." = "The answer was cut off before the end. Describe a simpler check.";
+"Le modèle n'a renvoyé aucun code." = "The model returned no code.";
+"Connexion à l'API impossible : %@" = "Could not reach the API: %@";
+"La clé d'API est refusée. Vérifiez-la dans les réglages." = "The API key was rejected. Check it in Settings.";
+"Cette clé d'API n'a pas accès au modèle demandé." = "This API key has no access to the requested model.";
+"Le modèle indiqué dans les réglages est inconnu de l'API." = "The API does not know the model set in Settings.";
+"Trop de demandes ou crédit épuisé. Réessayez dans un instant." = "Too many requests, or no credit left. Try again in a moment.";
+"L'API est momentanément indisponible. Réessayez dans un instant." = "The API is temporarily unavailable. Try again in a moment.";
+"L'API a répondu par une erreur %d : %@" = "The API answered with error %d: %@";
+"Seuls votre description et les trois champs ci-dessus sont envoyés à l'API Claude d'Anthropic (modèle %@) ; l'usage est facturé sur votre compte. Relisez toujours un plugin généré avant de le déployer." = "Only your description and the three fields above are sent to Anthropic's Claude API (model %@); usage is billed to your account. Always read a generated plugin before deploying it.";
+"Génération par IA" = "AI generation";
+"Une clé d'API est enregistrée dans le trousseau." = "An API key is saved in the keychain.";
+"Clé d'API Claude" = "Claude API key";
+"Modèle" = "Model";
+"Le modèle écrit le plugin… cela peut prendre une minute." = "The model is writing the plugin… this can take a minute.";
+"Générer avec l'IA" = "Generate with AI";
+"Décrire librement (IA)" = "Describe it freely (AI)";
+"Un modèle d'IA écrit le plugin à partir de votre description." = "An AI model writes the plugin from your description.";
+"Décrivez le contrôle avec vos mots, en français ou en anglais. Le plugin est écrit par un modèle d'IA, puis relu par les vérifications de NASLab." = "Describe the check in your own words. The plugin is written by an AI model, then reviewed by NASLab's checks.";
+"2. Ce que le plugin doit vérifier" = "2. What the plugin must check";
+"Dites où regarder (page web, port, commande, fichier, clé de registre), ce qui est attendu et ce qui doit être signalé." = "Say where to look (web page, port, command, file, registry key), what is expected and what must be reported.";
+"Le nom et les textes du rapport sont rédigés par le modèle ; tout reste modifiable ensuite dans le code." = "The name and the report texts are written by the model; everything can still be edited in the code.";
+"Supprimer la clé" = "Remove the key";
+"Enregistrer" = "Save";
+"Sert à écrire un plugin à partir d'une description libre. La clé se crée sur platform.claude.com ; elle est gardée dans le trousseau de macOS et n'est envoyée qu'à l'API d'Anthropic. L'usage est facturé sur votre compte." = "Used to write a plugin from a free description. Create the key on platform.claude.com; it is kept in the macOS keychain and sent only to Anthropic's API. Usage is billed to your account.";

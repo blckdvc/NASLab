@@ -176,4 +176,20 @@ enum DemoData {
             state.runState = .succeeded
         }
     }
+
+    static let aiDescription = "On Linux servers, check that the Larkspur admin console only listens on the local address: in /etc/larkspur/console.conf, the bind_address line must be 127.0.0.1. Report the server if it has another value or if the line is missing."
+
+    /// What the AI generator would answer, without any network call.
+    static func simulateAI(_ request: AIRequest) async throws -> String {
+        try await Task.sleep(nanoseconds: 1_400_000_000)
+        var spec = PluginSpec()
+        spec.template = .sshFile
+        spec.name = "Larkspur Console Listening on All Addresses"
+        spec.scriptID = request.scriptID
+        spec.risk = request.risk
+        spec.family = request.family
+        spec.author = "demo"
+        spec.values = ["file": "/etc/larkspur/console.conf", "regex": "^bind_address\\s*=\\s*127\\.0\\.0\\.1\\s*$", "when": "nomatch"]
+        return spec.template.render(spec)
+    }
 }
