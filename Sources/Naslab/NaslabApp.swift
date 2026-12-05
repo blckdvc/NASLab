@@ -44,6 +44,35 @@ struct NaslabApp: App {
     @StateObject private var state = AppState.shared
     @StateObject private var zoom = Zoom.shared
 
+    /// `Naslab --check-templates [folder]` generates every template (with default and with hostile answers),
+    /// runs the checks on the result and exits: 0 when all are clean. With a folder, the plugins are written there.
+    init() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--check-templates") else { return }
+        let out = i + 1 < args.count ? URL(fileURLWithPath: args[i + 1]) : nil
+        var failures = 0
+        for t in PluginTemplate.allCases {
+            for hostile in [false, true] {
+                var spec = PluginSpec()
+                spec.template = t
+                spec.name = hostile ? "It's a \"test\" \\ name" : t.rawValue
+                spec.author = "check"
+                if hostile {
+                    for f in t.fields where f.options.isEmpty { spec.values[f.key] = "a'b\"c\\d (e) $x; `id`" }
+                    for f in t.fields where !f.options.isEmpty { spec.values[f.key] = f.options.last!.0 }
+                }
+                let source = t.render(spec)
+                let issues = Linter.lint(source).issues.filter { $0.severity != .info }
+                print("\(issues.isEmpty ? "ok  " : "FAIL") \(t.rawValue)\(hostile ? " (hostile answers)" : "")")
+                for issue in issues { print("     line \(issue.line): \(issue.title)"); failures += 1 }
+                if let out, !hostile {
+                    try? source.write(to: out.appendingPathComponent(t.rawValue + ".nasl"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
+        exit(failures == 0 ? 0 : 1)
+    }
+
     var body: some Scene {
         Window("Naslab", id: "main") {
             ContentView()

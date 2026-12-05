@@ -1,5 +1,6 @@
 import Foundation
 
+/// What the assistant collects before generating a plugin.
 struct PluginSpec {
     var template: PluginTemplate = .httpCheck
     var name = ""
@@ -9,8 +10,9 @@ struct PluginSpec {
     var synopsis = ""
     var description = ""
     var solution = ""
-    var port = 80
     var author = NSUserName()
+    /// Answers to the questions of the template, by field key.
+    var values: [String: String] = [:]
 
     var fileName: String {
         let base = name.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
@@ -19,29 +21,92 @@ struct PluginSpec {
         slug = slug.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
         return (slug.isEmpty ? "plugin_\(scriptID)" : slug) + ".nasl"
     }
+
+    /// The answer to a question, or its default when left empty.
+    func value(_ key: String) -> String {
+        let v = (values[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !v.isEmpty { return v }
+        return template.fields.first { $0.key == key }?.fallback ?? ""
+    }
 }
 
-enum PluginTemplate: String, CaseIterable, Identifiable {
-    case httpCheck, tcpBanner, sshCommand, windowsRegistry, kbReport
+/// One question asked by a template.
+struct TemplateField: Identifiable {
+    let key: String
+    let label: String
+    var hint: String = ""
+    /// Used when the answer is left empty; also shown as the placeholder.
+    var fallback: String = ""
+    /// When set, the question is a choice between these (value, label) pairs.
+    var options: [(String, String)] = []
+    var short = false
+    var id: String { key }
+}
 
+enum TemplateGroup: String, CaseIterable, Identifiable {
+    case web, network, unix, windows, knowledge
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .httpCheck: return L("Vérification web (HTTP)")
+        case .web: return L("Serveurs web")
+        case .network: return L("Services réseau")
+        case .unix: return L("Linux et Unix (avec identifiants)")
+        case .windows: return L("Windows (avec identifiants)")
+        case .knowledge: return L("Résultats d'autres plugins")
+        }
+    }
+}
+
+enum PluginTemplate: String, CaseIterable, Identifiable {
+    case httpCheck, httpVersion, httpExposed, httpHeader
+    case tcpBanner, tcpPorts
+    case sshCommand, sshFile, sshPackage
+    case windowsRegistry, windowsSoftware
+    case kbReport
+
+    var id: String { rawValue }
+
+    var group: TemplateGroup {
+        switch self {
+        case .httpCheck, .httpVersion, .httpExposed, .httpHeader: return .web
+        case .tcpBanner, .tcpPorts: return .network
+        case .sshCommand, .sshFile, .sshPackage: return .unix
+        case .windowsRegistry, .windowsSoftware: return .windows
+        case .kbReport: return .knowledge
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .httpCheck: return L("Texte dans une page web")
+        case .httpVersion: return L("Version obsolète d'un logiciel web")
+        case .httpExposed: return L("Fichier sensible accessible")
+        case .httpHeader: return L("En-tête de sécurité manquant")
         case .tcpBanner: return L("Bannière d'un service TCP")
-        case .sshCommand: return L("Commande locale par SSH")
-        case .windowsRegistry: return L("Clé de registre Windows")
-        case .kbReport: return L("Rapport à partir de la base de connaissances")
+        case .tcpPorts: return L("Port interdit ouvert")
+        case .sshCommand: return L("Résultat d'une commande")
+        case .sshFile: return L("Réglage dans un fichier")
+        case .sshPackage: return L("Logiciel interdit installé")
+        case .windowsRegistry: return L("Valeur du registre")
+        case .windowsSoftware: return L("Logiciel interdit installé (Windows)")
+        case .kbReport: return L("Élément de la base de connaissances")
         }
     }
 
     var summary: String {
         switch self {
-        case .httpCheck: return L("Demande une page à un serveur web et cherche un texte dans la réponse. Sans identifiants.")
-        case .tcpBanner: return L("Se connecte à un port, lit ce que le service annonce et le compare à un motif. Sans identifiants.")
-        case .sshCommand: return L("Lance une commande sur une machine Linux ou Unix avec les identifiants du scan et analyse sa sortie.")
-        case .windowsRegistry: return L("Lit une valeur du registre d'une machine Windows avec les identifiants du scan.")
+        case .httpCheck: return L("Signale la machine si une page contient un texte donné.")
+        case .httpVersion: return L("Lit le numéro de version annoncé par le serveur et le compare à la version corrigée.")
+        case .httpExposed: return L("Signale les fichiers ou dossiers qui répondent alors qu'ils ne devraient pas être publiés.")
+        case .httpHeader: return L("Signale un serveur web qui n'envoie pas un en-tête attendu.")
+        case .tcpBanner: return L("Lit ce qu'un service annonce à la connexion et le compare à un motif.")
+        case .tcpPorts: return L("Signale chaque port de la liste qui accepte une connexion.")
+        case .sshCommand: return L("Lance une commande sur la machine et signale selon ce qu'elle affiche.")
+        case .sshFile: return L("Lit un fichier de configuration et y cherche un réglage.")
+        case .sshPackage: return L("Signale la machine si un paquet donné est installé.")
+        case .windowsRegistry: return L("Lit une valeur du registre et la compare à ce qui est attendu.")
+        case .windowsSoftware: return L("Signale la machine si un logiciel donné figure parmi les programmes installés.")
         case .kbReport: return L("Réutilise ce que d'autres plugins ont déjà découvert, sans rien envoyer de plus à la cible.")
         }
     }
@@ -49,77 +114,326 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .httpCheck: return "globe"
+        case .httpVersion: return "clock.arrow.circlepath"
+        case .httpExposed: return "doc.badge.ellipsis"
+        case .httpHeader: return "list.bullet.indent"
         case .tcpBanner: return "point.3.connected.trianglepath.dotted"
+        case .tcpPorts: return "door.left.hand.open"
         case .sshCommand: return "terminal"
+        case .sshFile: return "doc.text.magnifyingglass"
+        case .sshPackage: return "shippingbox"
         case .windowsRegistry: return "list.bullet.rectangle"
+        case .windowsSoftware: return "macwindow.badge.plus"
         case .kbReport: return "tray.full"
         }
     }
 
-    var usesPort: Bool { self == .httpCheck || self == .tcpBanner }
-
-    var severityConstant: (String) -> String {
-        { risk in
-            switch risk {
-            case "Critical", "High": return "SECURITY_HOLE"
-            case "Medium": return "SECURITY_WARNING"
-            default: return "SECURITY_NOTE"
-            }
+    /// The questions that turn the template into a finished plugin.
+    var fields: [TemplateField] {
+        let found = [("match", L("le motif est trouvé")), ("nomatch", L("le motif est absent"))]
+        switch self {
+        case .httpCheck:
+            return [
+                TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
+                TemplateField(key: "text", label: L("Texte à chercher"), hint: L("tel qu'il apparaît dans la page"), fallback: "Example Vulnerable Banner"),
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+            ]
+        case .httpVersion:
+            return [
+                TemplateField(key: "product", label: L("Nom du logiciel"), fallback: "Example Server"),
+                TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
+                TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "Server: Example/([0-9.]+)"),
+                TemplateField(key: "fix", label: L("Version corrigée"), hint: L("toute version inférieure est signalée"), fallback: "2.0.0", short: true),
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+            ]
+        case .httpExposed:
+            return [
+                TemplateField(key: "paths", label: L("Chemins à tester"), hint: L("séparés par des virgules"), fallback: "/.git/config, /.env, /backup.zip"),
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+            ]
+        case .httpHeader:
+            return [
+                TemplateField(key: "header", label: L("En-tête attendu"), fallback: "Strict-Transport-Security"),
+                TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
+                TemplateField(key: "port", label: L("Port"), fallback: "443", short: true)
+            ]
+        case .tcpBanner:
+            return [
+                TemplateField(key: "port", label: L("Port"), fallback: "21", short: true),
+                TemplateField(key: "regex", label: L("Motif à chercher dans la bannière"), hint: L("expression régulière"), fallback: "ExampleServer/1\\.[0-3]")
+            ]
+        case .tcpPorts:
+            return [
+                TemplateField(key: "ports", label: L("Ports interdits"), hint: L("séparés par des virgules"), fallback: "21, 23, 3389")
+            ]
+        case .sshCommand:
+            return [
+                TemplateField(key: "command", label: L("Commande à lancer"), fallback: "sysctl net.ipv4.ip_forward"),
+                TemplateField(key: "regex", label: L("Motif à chercher dans la sortie"), hint: L("expression régulière"), fallback: "= *1"),
+                TemplateField(key: "when", label: L("Signaler quand"), options: found)
+            ]
+        case .sshFile:
+            return [
+                TemplateField(key: "file", label: L("Fichier à lire"), fallback: "/etc/ssh/sshd_config"),
+                TemplateField(key: "regex", label: L("Réglage à chercher"), hint: L("expression régulière, une ligne du fichier"), fallback: "^ *PermitRootLogin +yes"),
+                TemplateField(key: "when", label: L("Signaler quand"), options: found)
+            ]
+        case .sshPackage:
+            return [
+                TemplateField(key: "package", label: L("Nom du paquet"), hint: L("nom rpm ou deb"), fallback: "telnet-server")
+            ]
+        case .windowsRegistry:
+            return [
+                TemplateField(key: "key", label: L("Valeur à lire sous HKLM"), hint: L("chemin complet, nom de la valeur compris"),
+                              fallback: "SOFTWARE\\Example\\Product\\InsecureSetting"),
+                TemplateField(key: "when", label: L("Signaler quand la valeur"), options: [
+                    ("equals", L("est égale à")), ("differs", L("est différente de")), ("missing", L("n'existe pas"))
+                ]),
+                TemplateField(key: "value", label: L("Valeur de comparaison"), fallback: "1", short: true)
+            ]
+        case .windowsSoftware:
+            return [
+                TemplateField(key: "software", label: L("Nom du logiciel"), hint: L("ou une partie du nom, comme dans « Programmes et fonctionnalités »"), fallback: "Example Remote Tool")
+            ]
+        case .kbReport:
+            return [
+                TemplateField(key: "item", label: L("Élément à lire"), fallback: "Host/OS"),
+                TemplateField(key: "text", label: L("Texte à y chercher"), hint: L("laisser vide pour signaler dès que l'élément existe"))
+            ]
         }
+    }
+
+    // MARK: Report texts written for the user when left empty
+
+    /// Synopsis, description and solution deduced from the answers.
+    func defaultTexts(_ s: PluginSpec) -> (synopsis: String, description: String, solution: String) {
+        let v = s.value
+        switch self {
+        case .httpCheck:
+            return ("The remote web server returns a page containing a monitored text.",
+                    "The page \(v("path")) of the remote web server contains the text '\(v("text"))'.",
+                    "Review the page and remove or protect the content.")
+        case .httpVersion:
+            return ("The remote web server runs an outdated version of \(v("product")).",
+                    "The version of \(v("product")) reported by the remote web server is earlier than \(v("fix")).",
+                    "Upgrade \(v("product")) to version \(v("fix")) or later.")
+        case .httpExposed:
+            return ("The remote web server exposes files that should not be public.",
+                    "One or more sensitive files or folders can be downloaded from the remote web server without authentication.",
+                    "Remove the files from the web root or restrict access to them.")
+        case .httpHeader:
+            return ("The remote web server does not send the \(v("header")) header.",
+                    "The response of the remote web server lacks the \(v("header")) HTTP header, which weakens the protection of its users.",
+                    "Configure the web server to send the \(v("header")) header.")
+        case .tcpBanner:
+            return ("The remote service announces a monitored banner.",
+                    "The banner returned by the service listening on port \(v("port")) matches the monitored pattern.",
+                    "Upgrade or reconfigure the service.")
+        case .tcpPorts:
+            return ("A port forbidden by the local policy is open on the remote host.",
+                    "The remote host accepts connections on a port that the local policy forbids (\(v("ports"))).",
+                    "Stop the service or filter the port.")
+        case .sshCommand:
+            return ("The output of a command shows a configuration that needs attention.",
+                    "The command '\(v("command"))' was run on the remote host and its output \(v("when") == "nomatch" ? "does not match" : "matches") the monitored pattern.",
+                    "Review the configuration of the remote host.")
+        case .sshFile:
+            return ("The file \(v("file")) holds a configuration that needs attention.",
+                    "The file \(v("file")) of the remote host \(v("when") == "nomatch" ? "lacks" : "contains") the monitored setting.",
+                    "Edit \(v("file")) and restart the service that reads it.")
+        case .sshPackage:
+            return ("The package \(v("package")) is installed on the remote host.",
+                    "The package \(v("package")), which the local policy forbids, is installed on the remote host.",
+                    "Remove the package \(v("package")).")
+        case .windowsRegistry:
+            return ("A registry value of the remote host does not comply with the local policy.",
+                    "The registry value HKLM\\\(v("key")) of the remote host does not have the expected state.",
+                    "Set the registry value as required by the local policy.")
+        case .windowsSoftware:
+            return ("\(v("software")) is installed on the remote host.",
+                    "\(v("software")), which the local policy forbids, is listed among the programs installed on the remote host.",
+                    "Uninstall \(v("software")).")
+        case .kbReport:
+            return ("The scan collected an information that needs attention.",
+                    "The knowledge base item \(v("item")) collected during the scan matches the monitored condition.",
+                    "Review the remote host.")
+        }
+    }
+
+    // MARK: Code generation
+
+    private func severity(_ risk: String) -> String {
+        switch risk {
+        case "Critical", "High": return "SECURITY_HOLE"
+        case "Medium": return "SECURITY_WARNING"
+        default: return "SECURITY_NOTE"
+        }
+    }
+
+    /// A NASL single-quoted string: backslashes and quotes escaped, so any answer is safe to embed.
+    private func nq(_ text: String) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: "")
+        return "'" + flat.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'"
+    }
+
+    private func port(_ text: String, _ fallback: Int) -> Int {
+        guard let p = Int(text.trimmingCharacters(in: .whitespaces)), (1...65535).contains(p) else { return fallback }
+        return p
+    }
+
+    private func list(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == ";" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     func render(_ s: PluginSpec) -> String {
         func q(_ text: String, _ fallback: String) -> String {
             let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (v.isEmpty ? fallback : v).replacingOccurrences(of: "\"", with: "'")
+            return (v.isEmpty ? fallback : v).replacingOccurrences(of: "\"", with: "'").replacingOccurrences(of: "\n", with: " ")
         }
+        let v = s.value
+        let auto = defaultTexts(s)
         let name = q(s.name, "My custom check")
-        let sev = severityConstant(s.risk)
+        let sev = severity(s.risk)
         let year = Calendar.current.component(.year, from: Date())
+        let includes = """
+        include("audit.inc");
+        include("global_settings.inc");
+        include("misc_func.inc");
+        """
 
         var dependencies = ""
         var requirements = ""
+        var local = false
         var body = ""
 
         switch self {
         case .httpCheck:
+            let p = port(v("port"), 80)
             dependencies = "  script_dependencies(\"http_version.nasl\");\n"
-            requirements = "  script_require_ports(\"Services/www\", \(s.port));\n"
+            requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
-            include("audit.inc");
-            include("global_settings.inc");
-            include("misc_func.inc");
+            \(includes)
             include("http.inc");
 
-            # The web port found by Nessus, or \(s.port) if none was recorded.
-            port = get_http_port(default:\(s.port));
+            # The web port found by Nessus, or \(p) if none was recorded.
+            port = get_http_port(default:\(p));
 
-            # 1. Ask for the page to inspect.
-            page = "/";
+            # 1. Ask for the page.
+            page = \(nq(v("path")));
             res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
 
-            # res[0] = status line, res[1] = headers, res[2] = body
-            body = res[2];
-
-            # 2. Decide whether the target is affected. Replace this pattern with yours.
-            pattern = "Example Vulnerable Banner";
-            if (pattern >!< body)
+            # 2. Look for the text in the body of the response (res[2]).
+            text = \(nq(v("text")));
+            if (isnull(res[2]) || text >!< res[2])
               audit(AUDIT_HOST_NOT, "affected");
 
             # 3. Report the finding.
-            report = '\\nThe following URL returned the expected pattern :\\n\\n  ' +
+            report = '\\nThe following URL contains the monitored text :\\n\\n  ' +
+                     build_url(port:port, qs:page) + '\\n';
+            security_report_v4(port:port, severity:\(sev), extra:report);
+
+            """
+        case .httpVersion:
+            let p = port(v("port"), 80)
+            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            requirements = "  script_require_ports(\"Services/www\", \(p));\n"
+            body = """
+            \(includes)
+            include("http.inc");
+
+            app = \(nq(v("product")));
+            port = get_http_port(default:\(p));
+
+            # 1. Ask for the page.
+            page = \(nq(v("path")));
+            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+
+            # 2. Find the version in the headers (res[1]) or the body (res[2]).
+            #    The parentheses of the pattern capture the version number.
+            text = res[1] + '\\n' + res[2];
+            match = pregmatch(pattern:\(nq(v("regex"))), string:text, icase:TRUE);
+            if (isnull(match))
+              audit(AUDIT_NOT_DETECT, app, port);
+            version = match[1];
+
+            # 3. Compare it with the first version that is not affected.
+            fix = \(nq(v("fix")));
+            if (ver_compare(ver:version, fix:fix, strict:FALSE) >= 0)
+              audit(AUDIT_LISTEN_NOT_VULN, app, port, version);
+
+            # 4. Report the finding.
+            report = '\\n  URL               : ' + build_url(port:port, qs:page) +
+                     '\\n  Installed version : ' + version +
+                     '\\n  Fixed version     : ' + fix + '\\n';
+            security_report_v4(port:port, severity:\(sev), extra:report);
+
+            """
+        case .httpExposed:
+            let p = port(v("port"), 80)
+            let paths = list(v("paths")).map { $0.hasPrefix("/") ? $0 : "/" + $0 }
+            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            requirements = "  script_require_ports(\"Services/www\", \(p));\n"
+            body = """
+            \(includes)
+            include("http.inc");
+
+            port = get_http_port(default:\(p));
+
+            # 1. The paths that should not be reachable.
+            paths = make_list(\(paths.map(nq).joined(separator: ", ")));
+
+            # 2. Ask for each of them and keep those that answer "200 OK".
+            found = '';
+            foreach page (paths)
+            {
+              res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:FALSE);
+              if (isnull(res)) continue;
+              if (res[0] =~ "^HTTP/[0-9.]+ 200")
+                found += '  ' + build_url(port:port, qs:page) + '\\n';
+            }
+
+            if (!strlen(found))
+              audit(AUDIT_HOST_NOT, "affected");
+
+            # 3. Report the finding.
+            report = '\\nThe following URLs are reachable :\\n\\n' + found;
+            security_report_v4(port:port, severity:\(sev), extra:report);
+
+            """
+        case .httpHeader:
+            let p = port(v("port"), 443)
+            let header = v("header").filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            requirements = "  script_require_ports(\"Services/www\", \(p));\n"
+            body = """
+            \(includes)
+            include("http.inc");
+
+            port = get_http_port(default:\(p));
+
+            # 1. Ask for the page.
+            page = \(nq(v("path")));
+            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+
+            # 2. Look for the header among the response headers (res[1]).
+            header = \(nq(header));
+            if (preg(pattern:'^' + header + ' *:', string:res[1], icase:TRUE, multiline:TRUE))
+              audit(AUDIT_HOST_NOT, "affected");
+
+            # 3. Report the finding.
+            report = '\\nThe response to the following URL has no ' + header + ' header :\\n\\n  ' +
                      build_url(port:port, qs:page) + '\\n';
             security_report_v4(port:port, severity:\(sev), extra:report);
 
             """
         case .tcpBanner:
-            requirements = "  script_require_ports(\(s.port));\n"
+            let p = port(v("port"), 21)
+            requirements = "  script_require_ports(\(p));\n"
             body = """
-            include("audit.inc");
-            include("global_settings.inc");
-            include("misc_func.inc");
+            \(includes)
 
-            port = \(s.port);
+            port = \(p);
 
             # 1. Stop early if the port is closed.
             if (!get_port_state(port))
@@ -136,8 +450,8 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             if (isnull(banner))
               audit(AUDIT_NO_BANNER, port);
 
-            # 3. Compare the banner with a pattern. Replace it with yours.
-            if (banner !~ "ExampleServer/1\\.[0-3]")
+            # 3. Compare the banner with the pattern.
+            if (!preg(pattern:\(nq(v("regex"))), string:banner, icase:TRUE))
               audit(AUDIT_LISTEN_NOT_VULN, "The service", port);
 
             # 4. Report the finding.
@@ -145,13 +459,46 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             security_report_v4(port:port, severity:\(sev), extra:report);
 
             """
-        case .sshCommand:
+        case .tcpPorts:
+            let ports = list(v("ports")).compactMap { Int($0) }.filter { (1...65535).contains($0) }
+            body = """
+            \(includes)
+
+            # 1. The ports that the local policy forbids.
+            ports = make_list(\((ports.isEmpty ? [23] : ports).map(String.init).joined(separator: ", ")));
+
+            # 2. Try each of them and report those that accept a connection.
+            found = FALSE;
+            foreach port (ports)
+            {
+              if (!get_port_state(port)) continue;
+              soc = open_sock_tcp(port);
+              if (!soc) continue;
+              close(soc);
+
+              found = TRUE;
+              report = '\\nPort ' + port + ' accepts connections although the local policy forbids it.\\n';
+              security_report_v4(port:port, severity:\(sev), extra:report);
+            }
+
+            if (!found)
+              audit(AUDIT_HOST_NOT, "affected");
+
+            """
+        case .sshCommand, .sshFile:
+            let command: String
+            if self == .sshFile {
+                let file = v("file").replacingOccurrences(of: "'", with: "")
+                command = "cat '\(file)' 2>/dev/null"
+            } else {
+                command = v("command")
+            }
+            let absent = v("when") == "nomatch"
             dependencies = "  script_dependencies(\"ssh_get_info.nasl\");\n"
             requirements = "  script_require_keys(\"Host/local_checks_enabled\");\n"
+            local = true
             body = """
-            include("audit.inc");
-            include("global_settings.inc");
-            include("misc_func.inc");
+            \(includes)
             include("ssh_func.inc");
 
             # 1. This check needs working credentials on the target.
@@ -163,16 +510,15 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             if (!sock_g)
               audit(AUDIT_FN_FAIL, "ssh_open_connection");
 
-            # 3. Run the command. Replace it with yours.
-            cmd = "cat /etc/example.conf";
+            # 3. \(self == .sshFile ? "Read the file." : "Run the command.")
+            cmd = \(nq(command));
             out = ssh_cmd(cmd:cmd);
             ssh_close_connection();
+            if (isnull(out)) out = '';
 
-            if (isnull(out) || !strlen(out))
-              audit(AUDIT_HOST_NOT, "affected");
-
-            # 4. Decide whether the output shows a problem. Replace this pattern with yours.
-            if (out !~ "insecure_option\\s*=\\s*yes")
+            # 4. Report when the pattern is \(absent ? "absent from" : "found in") the output.
+            found = preg(pattern:\(nq(v("regex"))), string:out, icase:TRUE, multiline:TRUE);
+            if (\(absent ? "found" : "!found"))
               audit(AUDIT_HOST_NOT, "affected");
 
             # 5. Report the finding. Port 0 means "the host itself".
@@ -180,13 +526,57 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             security_report_v4(port:0, severity:\(sev), extra:report);
 
             """
+        case .sshPackage:
+            let pkg = v("package").filter { $0.isLetter || $0.isNumber || "+._-".contains($0) }
+            dependencies = "  script_dependencies(\"ssh_get_info.nasl\");\n"
+            requirements = "  script_require_keys(\"Host/local_checks_enabled\");\n"
+            local = true
+            body = """
+            \(includes)
+            include("ssh_func.inc");
+
+            # 1. This check needs working credentials on the target.
+            if (!get_kb_item("Host/local_checks_enabled"))
+              audit(AUDIT_LOCAL_CHECKS_NOT_ENABLED);
+
+            pkg = \(nq(pkg));
+
+            # 2. Ask the package manager, rpm first and dpkg otherwise.
+            sock_g = ssh_open_connection();
+            if (!sock_g)
+              audit(AUDIT_FN_FAIL, "ssh_open_connection");
+
+            cmd = 'rpm -q ' + pkg + ' 2>/dev/null || dpkg -s ' + pkg + ' 2>/dev/null';
+            out = ssh_cmd(cmd:cmd);
+            ssh_close_connection();
+            if (isnull(out)) out = '';
+
+            # 3. rpm prints "name-version", dpkg prints "Status: install ok installed".
+            installed = FALSE;
+            if ("is not installed" >!< out && preg(pattern:'^' + pkg + '-[0-9]', string:out, multiline:TRUE)) installed = TRUE;
+            if ("install ok installed" >< out) installed = TRUE;
+
+            if (!installed)
+              audit(AUDIT_PACKAGE_NOT_INSTALLED, pkg);
+
+            # 4. Report the finding. Port 0 means "the host itself".
+            report = '\\nThe package ' + pkg + ' is installed :\\n\\n' + out + '\\n';
+            security_report_v4(port:0, severity:\(sev), extra:report);
+
+            """
         case .windowsRegistry:
+            let when = v("when")
+            let condition: String
+            switch when {
+            case "missing": condition = "!isnull(value)"
+            case "differs": condition = "!isnull(value) && string(value) == expected"
+            default: condition = "isnull(value) || string(value) != expected"
+            }
             dependencies = "  script_dependencies(\"smb_hotfixes.nasl\");\n"
             requirements = "  script_require_keys(\"SMB/Registry/Enumerated\");\n  script_require_ports(139, 445);\n"
+            local = true
             body = """
-            include("audit.inc");
-            include("global_settings.inc");
-            include("misc_func.inc");
+            \(includes)
             include("smb_func.inc");
             include("smb_hotfixes.inc");
             include("smb_reg_query.inc");
@@ -194,8 +584,9 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             # 1. This check needs registry access with the credentials of the scan.
             get_kb_item_or_exit("SMB/Registry/Enumerated");
 
-            # 2. Read the value. Replace the key with yours.
-            key = "SOFTWARE\\Example\\Product\\InsecureSetting";
+            # 2. Read the value under HKEY_LOCAL_MACHINE.
+            key = \(nq(v("key")));
+            expected = \(nq(v("value")));
 
             registry_init();
             hklm = registry_hive_connect(hive:HKEY_LOCAL_MACHINE, exit_on_fail:TRUE);
@@ -203,38 +594,74 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             RegCloseKey(handle:hklm);
             close_registry();
 
-            # 3. Decide whether the value shows a problem.
-            if (isnull(value))
-              audit(AUDIT_HOST_NOT, "affected");
-
-            if (value != 1)
+            # 3. Stop here when the value complies.
+            if (\(condition))
               audit(AUDIT_HOST_NOT, "affected");
 
             # 4. Report the finding on the SMB port.
             port = kb_smb_transport();
-            report = '\\nThe registry value HKLM\\\\' + key + ' is set to ' + value + '.\\n';
+            if (isnull(value)) shown = 'not set';
+            else shown = string(value);
+            report = '\\n  Registry value : HKLM\\\\' + key +
+                     '\\n  Current state  : ' + shown + '\\n';
+            security_report_v4(port:port, severity:\(sev), extra:report);
+
+            """
+        case .windowsSoftware:
+            dependencies = "  script_dependencies(\"smb_hotfixes.nasl\");\n"
+            requirements = "  script_require_keys(\"SMB/Registry/Enumerated\");\n  script_require_ports(139, 445);\n"
+            local = true
+            body = """
+            \(includes)
+            include("smb_func.inc");
+
+            # 1. This check needs registry access with the credentials of the scan.
+            get_kb_item_or_exit("SMB/Registry/Enumerated");
+
+            software = \(nq(v("software")));
+
+            # 2. Nessus already listed the installed programs in the knowledge base.
+            list = get_kb_list("SMB/Registry/HKLM/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/*/DisplayName");
+            if (isnull(list))
+              audit(AUDIT_KB_MISSING, "SMB/Registry/HKLM/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall");
+
+            # 3. Keep the programs whose name contains the monitored one.
+            found = '';
+            foreach item (keys(list))
+            {
+              if (tolower(software) >< tolower(list[item]))
+                found += '  ' + list[item] + '\\n';
+            }
+
+            if (!strlen(found))
+              audit(AUDIT_NOT_INST, software);
+
+            # 4. Report the finding on the SMB port.
+            port = kb_smb_transport();
+            report = '\\nThe following programs are installed :\\n\\n' + found;
             security_report_v4(port:port, severity:\(sev), extra:report);
 
             """
         case .kbReport:
-            dependencies = "  script_dependencies(\"os_fingerprint.nasl\");\n"
-            body = """
-            include("audit.inc");
-            include("global_settings.inc");
-            include("misc_func.inc");
+            let text = (s.values["text"] ?? "").trimmingCharacters(in: .whitespaces)
+            let test = text.isEmpty ? "" : """
 
-            # 1. Read what earlier plugins stored in the knowledge base (KB).
-            #    Replace "Host/OS" with the KB item you need.
-            os = get_kb_item("Host/OS");
-            if (isnull(os))
-              audit(AUDIT_KB_MISSING, "Host/OS");
-
-            # 2. Decide whether it matters. Replace this pattern with yours.
-            if ("Example OS" >!< os)
+            # 2. Look for the monitored text.
+            if (\(nq(text)) >!< string(value))
               audit(AUDIT_HOST_NOT, "affected");
 
-            # 3. Report the finding. Port 0 means "the host itself".
-            report = '\\nThe remote operating system is :\\n\\n  ' + os + '\\n';
+            """
+            body = """
+            \(includes)
+
+            # 1. Read what earlier plugins stored in the knowledge base (KB).
+            item = \(nq(v("item")));
+            value = get_kb_item(item);
+            if (isnull(value))
+              audit(AUDIT_KB_MISSING, item);
+            \(test)
+            # \(text.isEmpty ? "2" : "3"). Report the finding. Port 0 means "the host itself".
+            report = '\\n  ' + item + ' : ' + value + '\\n';
             security_report_v4(port:0, severity:\(sev), extra:report);
 
             """
@@ -243,7 +670,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         return """
         #
         # \(name)
-        # Custom plugin created with Naslab.
+        # Custom plugin generated with Naslab (\(rawValue)).
         #
 
         include("compat.inc");
@@ -254,13 +681,13 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
           script_version("1.0");
 
           script_name(english:"\(name)");
-          script_summary(english:"\(q(s.synopsis, "Checks for a custom condition."))");
+          script_summary(english:"\(q(s.synopsis, auto.synopsis))");
 
-          script_set_attribute(attribute:"synopsis", value:"\(q(s.synopsis, "The remote host matches a custom condition."))");
-          script_set_attribute(attribute:"description", value:"\(q(s.description, "Describe here what the plugin found and why it matters."))");
-          script_set_attribute(attribute:"solution", value:"\(q(s.solution, "Describe here how to fix the problem."))");
+          script_set_attribute(attribute:"synopsis", value:"\(q(s.synopsis, auto.synopsis))");
+          script_set_attribute(attribute:"description", value:"\(q(s.description, auto.description))");
+          script_set_attribute(attribute:"solution", value:"\(q(s.solution, auto.solution))");
           script_set_attribute(attribute:"risk_factor", value:"\(s.risk)");
-          script_set_attribute(attribute:"plugin_type", value:"\(self == .sshCommand || self == .windowsRegistry ? "local" : "remote")");
+          script_set_attribute(attribute:"plugin_type", value:"\(local ? "local" : "remote")");
           script_end_attributes();
 
           script_category(ACT_GATHER_INFO);

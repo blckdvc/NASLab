@@ -17,87 +17,101 @@ struct NewPluginSheet: View {
         return nil
     }
 
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { spec.values[key] ?? "" }, set: { spec.values[key] = $0 })
+    }
+
     var body: some View {
         let z = zoom.factor
+        let auto = spec.template.defaultTexts(spec)
         VStack(alignment: .leading, spacing: 0) {
             Text("Nouveau plugin").zfont(17, weight: .semibold)
                 .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 12 * z)
             Divider()
             HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6 * z) {
-                    Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
-                    ForEach(PluginTemplate.allCases) { t in
-                        Button { spec.template = t } label: {
-                            HStack(alignment: .top, spacing: 9 * z) {
-                                Image(systemName: t.symbol).font(.system(size: 15 * z))
-                                    .frame(width: 22 * z).foregroundStyle(spec.template == t ? Color.accentColor : .secondary)
-                                VStack(alignment: .leading, spacing: 2 * z) {
-                                    Text(t.title).zfont(12.5, weight: .semibold)
-                                    Text(t.summary).zfont(11).foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5 * z) {
+                        Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                        ForEach(TemplateGroup.allCases) { group in
+                            Text(group.title).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
+                                .textCase(.uppercase).padding(.top, 7 * z)
+                            ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
+                                templateRow(t)
                             }
-                            .padding(9 * z)
-                            .background(RoundedRectangle(cornerRadius: 8 * z)
-                                .fill(spec.template == t ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
-                            .overlay(RoundedRectangle(cornerRadius: 8 * z)
-                                .stroke(spec.template == t ? Color.accentColor : .clear, lineWidth: 1.5))
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(16 * z)
                 }
-                .padding(16 * z)
                 .frame(width: 330 * z)
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 9 * z) {
-                    Text("2. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary)
-                    field(L("Nom"), L("ex. Wrenfield Server Default Page")) { TextField("", text: $spec.name) }
-                    HStack(alignment: .top, spacing: 10 * z) {
-                        field(L("Identifiant"), nil) {
-                            TextField("", value: $spec.scriptID, format: .number.grouping(.never))
-                                .frame(width: 90 * z)
-                        }
-                        field(L("Sévérité"), nil) {
-                            Picker("", selection: $spec.risk) {
-                                ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 9 * z) {
+                        Text(spec.template.summary).zfont(12).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("2. Les détails du test").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
+                        ForEach(spec.template.fields) { f in
+                            field(f.label, f.hint.isEmpty ? nil : f.hint) {
+                                if f.options.isEmpty {
+                                    TextField("", text: binding(f.key), prompt: Text(verbatim: f.fallback))
+                                        .font(.system(size: 12 * z, design: .monospaced))
+                                        .frame(maxWidth: f.short ? 110 * z : .infinity)
+                                } else {
+                                    Picker("", selection: Binding(
+                                        get: { spec.values[f.key] ?? f.options[0].0 },
+                                        set: { spec.values[f.key] = $0 })) {
+                                        ForEach(f.options, id: \.0) { Text($0.1).tag($0.0) }
+                                    }
+                                    .labelsHidden().frame(maxWidth: 240 * z, alignment: .leading)
+                                }
                             }
-                            .labelsHidden().frame(width: 110 * z)
                         }
-                        if spec.template.usesPort {
-                            field(L("Port"), nil) {
-                                TextField("", value: $spec.port, format: .number.grouping(.never)).frame(width: 70 * z)
+
+                        Text("3. Ce qui apparaîtra dans le rapport").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 6 * z)
+                        field(L("Nom"), L("le seul champ obligatoire")) { TextField("", text: $spec.name) }
+                        HStack(alignment: .top, spacing: 10 * z) {
+                            field(L("Identifiant"), nil) {
+                                TextField("", value: $spec.scriptID, format: .number.grouping(.never))
+                                    .frame(width: 90 * z)
                             }
+                            field(L("Sévérité"), nil) {
+                                Picker("", selection: $spec.risk) {
+                                    ForEach(Linter.riskFactors, id: \.self) { Text($0).tag($0) }
+                                }
+                                .labelsHidden().frame(width: 110 * z)
+                            }
+                            field(L("Famille"), nil) { TextField("", text: $spec.family) }
                         }
+                        if let idProblem {
+                            Text(idProblem).zfont(11).foregroundStyle(.red)
+                        }
+                        field(L("Résumé"), nil) {
+                            TextField("", text: $spec.synopsis, prompt: Text(verbatim: auto.synopsis), axis: .vertical).lineLimit(1...2)
+                        }
+                        field(L("Description"), nil) {
+                            TextField("", text: $spec.description, prompt: Text(verbatim: auto.description), axis: .vertical).lineLimit(2...3)
+                        }
+                        field(L("Solution"), nil) {
+                            TextField("", text: $spec.solution, prompt: Text(verbatim: auto.solution), axis: .vertical).lineLimit(1...2)
+                        }
+                        Text("Laissez un champ vide pour garder la proposition en gris. Les textes du rapport s'écrivent en anglais dans Nessus, et tout reste modifiable ensuite dans le code.")
+                            .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let idProblem {
-                        Text(idProblem).zfont(11).foregroundStyle(.red)
-                    }
-                    field(L("Famille"), nil) { TextField("", text: $spec.family) }
-                    field(L("Résumé"), L("une phrase : ce que le plugin a constaté")) { TextField("", text: $spec.synopsis) }
-                    field(L("Description"), L("pourquoi c'est un problème")) {
-                        TextField("", text: $spec.description, axis: .vertical).lineLimit(2...3)
-                    }
-                    field(L("Solution"), L("ce qu'il faut faire pour corriger")) {
-                        TextField("", text: $spec.solution, axis: .vertical).lineLimit(2...3)
-                    }
-                    Text("Les textes du rapport s'écrivent en anglais dans Nessus. Tout reste modifiable ensuite dans le code.")
-                        .zfont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5 * z))
+                    .padding(16 * z)
                 }
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12.5 * z))
-                .padding(16 * z)
-                .frame(width: 400 * z)
+                .frame(width: 450 * z)
             }
+            .frame(height: 560 * z)
             Divider()
             HStack {
                 Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
                 Spacer()
                 Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Créer le plugin") {
+                Button("Générer le plugin") {
                     state.createPlugin(spec)
                     dismiss()
                 }
@@ -112,13 +126,34 @@ struct NewPluginSheet: View {
             spec.scriptID = state.nextFreeID
             if Demo.enabled {
                 spec.author = "demo"
-                spec.name = "Wrenfield Admin Console Exposed"
-                spec.synopsis = "The Wrenfield admin console is reachable without authentication."
-                spec.description = "Anyone who can reach the web server can open the admin console."
-                spec.solution = "Restrict access to the admin console."
-                spec.port = 8443
+                spec.template = .httpVersion
+                spec.name = "Wrenfield Server Outdated"
+                spec.values = ["product": "Wrenfield Server", "regex": "Server: Wrenfield/([0-9.]+)", "fix": "2.4.1", "port": "8080"]
             }
         }
+    }
+
+    private func templateRow(_ t: PluginTemplate) -> some View {
+        let z = zoom.factor
+        let on = spec.template == t
+        return Button {
+            spec.template = t
+            spec.values = [:]
+        } label: {
+            HStack(spacing: 9 * z) {
+                Image(systemName: t.symbol).font(.system(size: 14 * z))
+                    .frame(width: 22 * z).foregroundStyle(on ? Color.accentColor : .secondary)
+                Text(t.title).zfont(12.5, weight: on ? .semibold : .regular)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9 * z).padding(.vertical, 6 * z)
+            .background(RoundedRectangle(cornerRadius: 7 * z)
+                .fill(on ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7 * z).stroke(on ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(t.summary)
     }
 
     @ViewBuilder

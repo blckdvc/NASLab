@@ -1,10 +1,10 @@
 # Naslab
 
-**Describe the check, get a valid Nessus plugin.** Naslab writes the skeleton of a custom NASL plugin from five questions, tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. It ships 5 templates, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
+**Answer a few questions, get a finished Nessus plugin.** Naslab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. It ships 12 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
 
 Naslab is a small native Mac app for people who write a custom Nessus plugin a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
 
-- **Start from a template, not a blank file**: web check, TCP banner, SSH command, Windows registry or knowledge-base report, with the description block filled in and a free script ID chosen for you.
+- **Generated, not just scaffolded**: 12 kinds of check for web servers, network services, Linux and Windows; the plugin works as generated, with no line left to edit, the report texts written for you and a free script ID chosen.
 - **Problems explained, not just flagged**: each check says what is wrong, why Nessus cares and what to write instead; one click jumps to the line.
 - **Help that follows the cursor**: put the cursor on `http_send_recv3` or `get_kb_item` and read what it does, with an example.
 - **Always know the next step**: one sentence above the code says whether to fix, test or deploy.
@@ -24,12 +24,30 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 ## Create a plugin
 
-- **New Plugin** (⌘N) asks what the plugin should check, then what should appear in the report: name, severity, synopsis, description, solution.
+**New Plugin** (⌘N) asks three things: what to check, the details of the check, and what should appear in the report. Only the name is required.
+
+| Group | Generator | What you give |
+| --- | --- | --- |
+| Web servers | Text in a web page | page, text, port |
+| | Outdated version of web software | software name, page, pattern capturing the version, fixed version, port |
+| | Sensitive file exposed | list of paths, port |
+| | Missing security header | header name, page, port |
+| Network services | TCP service banner | port, pattern |
+| | Forbidden port open | list of ports |
+| Linux and Unix | Output of a command | command, pattern, report when found or absent |
+| | Setting in a file | file, pattern, report when found or absent |
+| | Forbidden software installed | package name (rpm or deb) |
+| Windows | Registry value | value path, comparison, expected value |
+| | Forbidden software installed | program name |
+| Other plugins | Knowledge base item | item, optional text |
+
+- The synopsis, description and solution are proposed from your answers (shown in grey); type your own to replace them.
+- Whatever you type is safe to embed: quotes and backslashes in your answers are escaped in the generated code.
 - The script ID is the next free one of your folder, inside the range reserved for custom plugins (900001–999999). A clash with another plugin of the folder is refused.
-- The generated code is commented step by step and marks the two or three lines you have to adapt (the page, the pattern, the command).
+- The generated code is commented step by step, so it stays easy to adapt.
 - Plugins are plain `.nasl` files in a folder you choose (`~/Documents/Naslab` by default). Edits are saved automatically; files changed by another app are picked up without a refresh.
 
-![Naslab — the new plugin assistant with its five templates](docs/screenshot-new-plugin.png)
+![Naslab — the new plugin assistant generating a version check from five answers](docs/screenshot-new-plugin.png)
 
 ## Check
 
@@ -118,6 +136,8 @@ Requires Xcode command line tools (Swift 5.9 or later).
 
 The app is assembled in `build/Naslab.app`. The signing identity is read from a local `.identite` file (one line, the certificate name); without it the app is signed ad hoc.
 
+`build/Naslab.app/Contents/MacOS/Naslab --check-templates` generates every kind of plugin, with ordinary and with hostile answers, and runs the checks on the result.
+
 Demo mode shows invented plugins and never reads, runs or installs anything: `open build/Naslab.app --args -demoData YES` (add `-demoStage running|done|failed|deployed|fleet` to choose the state). `tools/screenshot.sh` retakes the screenshots of this page that way.
 
 ## Release
@@ -132,7 +152,8 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 
 - Naslab has been checked on its own screens and checks; the test and deploy commands have not yet been run against a real Nessus installation, so the default paths and `nasl` flags may need adjusting in Settings.
 - The checks are static and deliberately simple: they catch structure and metadata mistakes, not every NASL error. `nasl` remains the judge.
-- The templates use functions of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`…) whose names can vary between Nessus versions.
+- The generated plugins use functions and audit messages of the Nessus libraries (`http.inc`, `ssh_func.inc`, `smb_reg_query.inc`, `ver_compare`…) whose names can vary between Nessus versions; they pass Naslab's own checks but have not been run by `nasl`.
+- Generation is rule-based: it covers the 12 kinds of check above, not a free-form description.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
@@ -147,7 +168,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 | `Sources/Naslab/Sheets.swift` | New plugin assistant, deployment sheet, settings, About |
 | `Sources/Naslab/CodeEditor.swift` | Editor: colours, line numbers, problem markers |
 | `Sources/Naslab/Tokenizer.swift`, `Linter.swift` | NASL tokenizer and checks |
-| `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin templates and function reference |
+| `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin generators and function reference |
 | `Sources/Naslab/Engine.swift` | Test and deployment commands, local or over SSH |
 | `Sources/Naslab/AppState.swift` | Working folder, editing, autosave |
 | `Sources/Naslab/DemoData.swift` | Invented data for demo mode |

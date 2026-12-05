@@ -11,7 +11,7 @@ enum DemoData {
         func make(_ t: PluginTemplate, _ name: String, _ id: Int, _ risk: String, _ port: Int,
                   _ synopsis: String, _ description: String, _ solution: String) -> (String, String) {
             var s = PluginSpec()
-            s.template = t; s.name = name; s.scriptID = id; s.risk = risk; s.port = port
+            s.template = t; s.name = name; s.scriptID = id; s.risk = risk; s.values["port"] = String(port)
             s.synopsis = synopsis; s.description = description; s.solution = solution
             s.author = "demo"; s.family = "Misc."
             return (s.fileName, t.render(s))
@@ -73,7 +73,7 @@ enum DemoData {
 
     static let runOutput = """
 
-    The following URL returned the expected pattern :
+    The following URL contains the monitored text :
 
       http://lab-web-01.demo.example:8080/
 
