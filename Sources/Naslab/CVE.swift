@@ -179,6 +179,11 @@ struct CVEItem: Identifiable, Hashable {
 
     var url: String { "https://nvd.nist.gov/vuln/detail/" + id }
 
+    /// Exploited CVEs first, then by score, then the newest.
+    static func moreSevere(_ a: CVEItem, _ b: CVEItem) -> Bool {
+        (a.exploited ? 1 : 0, a.score ?? 0, a.id) > (b.exploited ? 1 : 0, b.score ?? 0, b.id)
+    }
+
     func affects(_ version: String) -> Bool {
         ranges.contains { $0.contains(version) }
     }
@@ -288,7 +293,7 @@ enum NVD {
             start += max(list.count, 1)
             if list.isEmpty { break }
         } while start < min(total, maxResults)
-        items.sort { ($0.score ?? 0, $0.id) > ($1.score ?? 0, $1.id) }
+        items.sort(by: CVEItem.moreSevere)
         return (items, total > maxResults)
     }
 
@@ -296,7 +301,8 @@ enum NVD {
         guard let id = cve["id"] as? String else { return nil }
         var item = CVEItem(id: id)
         let descriptions = cve["descriptions"] as? [[String: Any]] ?? []
-        item.summary = (descriptions.first { $0["lang"] as? String == "en" }?["value"] as? String) ?? ""
+        let summary = (descriptions.first { $0["lang"] as? String == "en" }?["value"] as? String) ?? ""
+        item.summary = summary.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         item.published = String((cve["published"] as? String ?? "").prefix(10))
         item.exploited = cve["cisaExploitAdd"] != nil
 
@@ -392,7 +398,7 @@ enum CVEPlugin {
     static func render(_ s: CVEPluginSpec) -> String {
         let app = s.appName.isEmpty ? s.product.product : s.appName
         let name = dq(s.name.isEmpty ? defaultName(app, version: s.version, count: s.cves.count) : s.name)
-        let cves = s.cves.sorted { ($0.score ?? 0, $0.id) > ($1.score ?? 0, $1.id) }
+        let cves = s.cves.sorted(by: CVEItem.moreSevere)
         let riskFactor = risk(cves)
         let sev: String
         switch riskFactor {
