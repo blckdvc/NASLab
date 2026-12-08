@@ -15,6 +15,8 @@ struct NewPluginSheet: View {
     @State private var aiError: String?
     @State private var aiTask: Task<Void, Never>?
     @State private var hasKey = APIKeyStore.hasKey
+    @State private var cveMode = false
+    @StateObject private var cve = CVELookupModel()
 
     private var idProblem: String? {
         if !Linter.customIDRange.contains(spec.scriptID) { return L("L'identifiant doit être compris entre 900001 et 999999.") }
@@ -46,6 +48,7 @@ struct NewPluginSheet: View {
                             ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
                                 templateRow(t)
                             }
+                            if group == .inventory { cveRow }
                         }
                     }
                     .padding(16 * z)
@@ -55,7 +58,9 @@ struct NewPluginSheet: View {
                 Divider()
 
                 Group {
-                    if aiMode { aiPane } else { rulesPane(auto) }
+                    if aiMode { aiPane }
+                    else if cveMode { CVEPane(model: cve, spec: $spec, idProblem: idProblem) }
+                    else { rulesPane(auto) }
                 }
                 .frame(width: 450 * z)
             }
@@ -67,16 +72,27 @@ struct NewPluginSheet: View {
                         ProgressView().controlSize(.small)
                         Text("Le modèle écrit le plugin… cela peut prendre une minute.").zfont(11).foregroundStyle(.secondary)
                     }
+                } else if cveMode {
+                    if cve.searched && !cve.results.isEmpty {
+                        Text(L("%d CVE retenues sur %d", cve.chosen.count, cve.results.count)).zfont(11).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Annuler") { aiTask?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Annuler") { aiTask?.cancel(); cve.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 if aiMode {
                     Button("Générer avec l'IA") { generateWithAI() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(aiBusy || !hasKey || idProblem != nil
                                   || aiText.trimmingCharacters(in: .whitespacesAndNewlines).count < 10)
+                } else if cveMode {
+                    Button("Générer le plugin de vulnérabilité") {
+                        state.createCVEPlugin(cveSpec)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(idProblem != nil || cve.busy || cve.searchedProduct == nil || cve.chosen.isEmpty)
                 } else {
                     Button("Générer le plugin") {
                         state.createPlugin(spec)
@@ -171,6 +187,7 @@ struct NewPluginSheet: View {
         let z = zoom.factor
         return Button {
             aiMode = true
+            cveMode = false
             hasKey = APIKeyStore.hasKey
         } label: {
             HStack(spacing: 9 * z) {
@@ -282,9 +299,12 @@ struct NewPluginSheet: View {
 
     private func templateRow(_ t: PluginTemplate) -> some View {
         let z = zoom.factor
-        let on = !aiMode && spec.template == t
+        let on = !aiMode && !cveMode && spec.template == t
         return Button {
             aiMode = false
+            cveMode = false
+            // A detection only records a version: it is reported as information.
+            if t.isDetection != spec.template.isDetection { spec.risk = t.isDetection ? "None" : "Medium" }
             spec.template = t
             spec.values = [:]
         } label: {
@@ -302,6 +322,45 @@ struct NewPluginSheet: View {
         }
         .buttonStyle(.plain)
         .help(t.summary)
+    }
+
+    /// The vulnerability plugin to write from the CVEs kept.
+    private var cveSpec: CVEPluginSpec {
+        let product = cve.searchedProduct ?? CPEProduct(vendor: "example", product: "example")
+        // The detection plugin of the product, when the folder has one.
+        let detection = CVEPlugin.detections(in: state.plugins.map { p -> (name: String, source: String) in
+            (name: p.name, source: state.source(of: p.name) ?? "")
+        }).first { $0.product == product }
+        return CVEPluginSpec(name: cve.name.trimmingCharacters(in: .whitespaces),
+                             appName: cve.appName.trimmingCharacters(in: .whitespaces).isEmpty
+                                ? (detection?.app ?? product.product) : cve.appName.trimmingCharacters(in: .whitespaces),
+                             product: product, version: cve.searchedVersion, cves: cve.chosen,
+                             scriptID: spec.scriptID, family: spec.family, author: spec.author,
+                             detection: detection?.file)
+    }
+
+    private var cveRow: some View {
+        let z = zoom.factor
+        return Button {
+            aiMode = false
+            cveMode = true
+        } label: {
+            HStack(spacing: 9 * z) {
+                Image(systemName: "exclamationmark.shield").font(.system(size: 14 * z))
+                    .frame(width: 22 * z).foregroundStyle(cveMode ? Color.accentColor : .secondary)
+                VStack(alignment: .leading, spacing: 1 * z) {
+                    Text("Vulnérabilités connues (CVE)").zfont(12.5, weight: cveMode ? .semibold : .regular)
+                    Text("Récupère les CVE d'un logiciel détecté dans la NVD.").zfont(10.5).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9 * z).padding(.vertical, 6 * z)
+            .background(RoundedRectangle(cornerRadius: 7 * z)
+                .fill(cveMode ? Color.accentColor.opacity(0.13) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7 * z).stroke(cveMode ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -610,6 +669,8 @@ struct SettingsView: View {
     @AppStorage(SelfSignedTrust.enabledKey, store: NessusSettings.store) private var scSelfSigned = false
     @State private var keyDraft = ""
     @State private var hasKey = APIKeyStore.hasKey
+    @State private var nvdKeyDraft = ""
+    @State private var hasNVDKey = NVDKeyStore.hasKey
 
     var body: some View {
         let z = zoom.factor
@@ -704,6 +765,28 @@ struct SettingsView: View {
                 }
                 TextField(L("Modèle"), text: $aiModel, prompt: Text(verbatim: AIGenerator.defaultModel))
                 Text("Sert à écrire un plugin à partir d'une description libre. La clé se crée sur platform.claude.com ; elle est gardée dans le trousseau de macOS et n'est envoyée qu'à l'API d'Anthropic. L'usage est facturé sur votre compte.")
+                    .zfont(11).foregroundStyle(.secondary)
+            }
+            Section(L("Base de vulnérabilités (NVD)")) {
+                if hasNVDKey {
+                    HStack {
+                        status(true, ok: L("Une clé d'API NVD est enregistrée dans le trousseau."), ko: "")
+                        Spacer()
+                        Button("Supprimer la clé") { NVDKeyStore.delete(); hasNVDKey = NVDKeyStore.hasKey }
+                            .disabled(Demo.enabled)
+                    }
+                } else {
+                    HStack {
+                        SecureField(L("Clé d'API NVD (facultative)"), text: $nvdKeyDraft)
+                        Button("Enregistrer") {
+                            NVDKeyStore.save(nvdKeyDraft)
+                            nvdKeyDraft = ""
+                            hasNVDKey = NVDKeyStore.hasKey
+                        }
+                        .disabled(nvdKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                Text("La recherche des CVE interroge la NVD sans compte. Une clé gratuite, demandée sur nvd.nist.gov/developers/request-an-api-key, la rend dix fois plus rapide ; elle est gardée dans le trousseau de macOS et n'est envoyée qu'à la NVD.")
                     .zfont(11).foregroundStyle(.secondary)
             }
             Section(L("Dossier de travail")) {
