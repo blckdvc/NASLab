@@ -1,12 +1,12 @@
 # NASLab
 
-**Answer a few questions, get a finished Nessus plugin.** NASLab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. When no generator fits, describe the check in your own words and an AI model writes the plugin. It ships 12 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
+**Answer a few questions, get a finished Nessus plugin.** NASLab generates a complete custom NASL plugin from what you tell it (a page and a text, a version, a command, a registry value…), tells you in plain language what is wrong with it as you type, runs it against a target and installs it into Nessus. When no generator fits, describe the check in your own words and an AI model writes the plugin. It ships 17 generators, 23 checks and 32 explained functions, and sits at 0 % CPU when idle.
 
 It does the same for compliance: create a custom `.audit` file from a few answers, or open an existing one, and NASLab checks its structure as you edit.
 
 NASLab is a small native Mac app for people who write a custom Nessus plugin or audit file a few times a year and have to relearn NASL every time. It replaces the copy-an-old-plugin-and-hope routine. The name is short for "NASL lab".
 
-- **Generated, not just scaffolded**: 12 kinds of check for web servers, network services, Linux and Windows; the plugin works as generated, with no line left to edit, the report texts written for you and a free script ID chosen.
+- **Generated, not just scaffolded**: 12 kinds of check for web servers, network services, Linux and Windows, plus 5 software detections whose known CVEs are fetched from the NVD; the plugin works as generated, with no line left to edit, the report texts written for you and a free script ID chosen.
 - **Or described freely**: write what you want checked in a few sentences; a Claude model writes the plugin with your own API key, and NASLab's checks review the result.
 - **Audit files too**: create a custom compliance `.audit` file, add checks from 9 generators, or import an existing audit and find your way in it with the outline.
 - **Problems explained, not just flagged**: each check says what is wrong, why Nessus cares and what to write instead; one click jumps to the line.
@@ -45,6 +45,11 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 | Windows | Registry value | value path, comparison, expected value |
 | | Forbidden software installed | program name |
 | Other plugins | Knowledge base item | item, optional text |
+| Software detection (for CVEs) | Version announced by a web server | software name, CPE, page, pattern capturing the version, port |
+| | Version in a service banner | software name, CPE, port, pattern capturing the version |
+| | Version of a Linux package | software name, CPE, package name (rpm or deb) |
+| | Version printed by a command | software name, CPE, command, pattern capturing the version |
+| | Version of a Windows program | software name, CPE, program name |
 
 - The synopsis, description and solution are proposed from your answers (shown in grey); type your own to replace them.
 - Whatever you type is safe to embed: quotes and backslashes in your answers are escaped in the generated code.
@@ -56,7 +61,7 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 ### Describe it freely (AI)
 
-When none of the 12 generators fits, choose **Describe it freely (AI)** at the top of the list and write what the plugin must check: where to look, what is expected, what must be reported.
+When none of the 17 generators fits, choose **Describe it freely (AI)** at the top of the list and write what the plugin must check: where to look, what is expected, what must be reported.
 
 - The plugin is written by a Claude model (`claude-opus-5-5` by default, changeable in Settings) from your description, the script ID, the severity and the family. Nothing else is sent; your macOS account name is added to the copyright line locally.
 - The model is given NASLab's own generated plugins as examples and is told to write read-only checks with the same library functions.
@@ -65,6 +70,18 @@ When none of the 12 generators fits, choose **Describe it freely (AI)** at the t
 - Always read a generated plugin before deploying it: the model can be wrong.
 
 ![NASLab — describing a check freely for the AI generator](docs/screenshot-ai.png)
+
+### Detect software and check its known vulnerabilities (CVE)
+
+Two steps, so that one detection serves every vulnerability check of a product:
+
+1. **Detect.** A *Software detection* generator writes a plugin that finds the version of a product (web server answer, service banner, rpm or dpkg package, command output, Windows installed programs). It reports the product, its version and its CPE as information, and records the version in the knowledge base under `NASLab/Software/<part>_<vendor>_<product>/<port>/<n>`. The CPE (`vendor:product`, as in the NVD, for example `apache:http_server` or `openssl:openssl`) names the product. For Linux packages, the upstream version is kept (no epoch, no distribution release).
+2. **Look up the CVEs.** **Known vulnerabilities (CVE)**, under the detection generators, queries the National Vulnerability Database (NVD API 2.0) for the CVEs of a product, optionally for one version. Pick a product detected by a plugin of your folder (the lookup starts at once) or type its CPE; **Suggestions** searches the NVD product dictionary by name. Each CVE shows its CVSS score, whether CISA lists it as exploited, and the affected versions; uncheck those you do not want. **Generate the Vulnerability Plugin** writes a plugin that:
+   - depends on the detection plugin of the folder and reads the versions it recorded;
+   - carries the CVE IDs, the CVSS v3 vector of the most severe one, NVD links, the CPE and the publication dates; its severity is that of the most severe CVE;
+   - holds the affected version ranges of every CVE kept, and reports for each install only the CVEs whose ranges include the version found.
+
+Only the CPE and the version are sent to the NVD. Without an account the NVD accepts 5 requests per 30 seconds (NASLab waits and retries); a free NVD API key, entered in Settings and kept in the keychain, raises the limit. The CVE list is the one of the day the plugin was generated: generate it again to pick up newer CVEs.
 
 ## Audit files
 
@@ -161,6 +178,7 @@ Scanners managed by a Tenable console get their plugins from it: a file copied o
 - The other scanners that receive plugins on deployment, with their remote paths.
 - Tenable consoles: the address and API keys of Security Center and Vulnerability Management (keys stored in the keychain).
 - AI generation: the Claude API key (stored in the keychain) and the model.
+- Vulnerability database (NVD): an optional NVD API key for the CVE lookup (stored in the keychain).
 - The working folder.
 
 ![NASLab — the settings window](docs/screenshot-settings.png)
@@ -228,6 +246,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 - AI generation depends on an outside service and on your API key; its output is reviewed by the static checks only and may call functions that your Nessus version does not have. It has been checked in demo mode, not yet against the live API.
 - Audit files: the checks know the tags and the most common Unix and Windows types, from Tenable's compliance reference; other platforms (network devices, databases, cloud) are edited and structure-checked but their fields are not verified. The generated checks have not been run in a compliance scan. NASLab does not download audits from tenable.com.
 - Publishing to a console follows Tenable's API documentation but has not been run against a real Security Center or Vulnerability Management: the package format was checked with standard tools and the requests against a local stand-in server (`--console-selftest`) only, and the fields of the audit file request may need adjusting to your console version.
+- The CVE lookup relies on the NVD configurations: version ranges are compared as dotted numbers, conditions on the platform (for example "only on Windows") are ignored, and Linux distributions that backport fixes keep an old upstream version, which the plugin then reports. It has been checked in demo mode, not yet against the live NVD.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.
@@ -243,6 +262,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 | `Sources/Naslab/CodeEditor.swift` | Editor: colours, line numbers, problem markers |
 | `Sources/Naslab/Tokenizer.swift`, `Linter.swift` | NASL tokenizer and checks |
 | `Sources/Naslab/Templates.swift`, `Help.swift` | Plugin generators and function reference |
+| `Sources/Naslab/CVE.swift`, `CVEPane.swift` | CVE lookup in the NVD, vulnerability plugin generator, its pane in the new plugin assistant |
 | `Sources/Naslab/AIGenerator.swift` | Plugin generation from a description with the Claude API, API key in the keychain |
 | `Sources/Naslab/Audit.swift` | Audit files: parser, checks, outline, check generators, help |
 | `Sources/Naslab/Console.swift`, `PublishSheet.swift` | Security Center package, console APIs, publish sheet |

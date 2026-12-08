@@ -44,7 +44,7 @@ struct TemplateField: Identifiable {
 }
 
 enum TemplateGroup: String, CaseIterable, Identifiable {
-    case web, network, unix, windows, knowledge
+    case web, network, unix, windows, knowledge, inventory
     var id: String { rawValue }
 
     var title: String {
@@ -54,6 +54,7 @@ enum TemplateGroup: String, CaseIterable, Identifiable {
         case .unix: return L("Linux et Unix (avec identifiants)")
         case .windows: return L("Windows (avec identifiants)")
         case .knowledge: return L("Résultats d'autres plugins")
+        case .inventory: return L("Détection de logiciels (pour les CVE)")
         }
     }
 }
@@ -64,6 +65,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
     case sshCommand, sshFile, sshPackage
     case windowsRegistry, windowsSoftware
     case kbReport
+    case detectWeb, detectBanner, detectPackage, detectCommand, detectWindows
 
     var id: String { rawValue }
 
@@ -74,6 +76,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .sshCommand, .sshFile, .sshPackage: return .unix
         case .windowsRegistry, .windowsSoftware: return .windows
         case .kbReport: return .knowledge
+        case .detectWeb, .detectBanner, .detectPackage, .detectCommand, .detectWindows: return .inventory
         }
     }
 
@@ -91,6 +94,11 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .windowsRegistry: return L("Valeur du registre")
         case .windowsSoftware: return L("Logiciel interdit installé (Windows)")
         case .kbReport: return L("Élément de la base de connaissances")
+        case .detectWeb: return L("Version annoncée par un serveur web")
+        case .detectBanner: return L("Version dans la bannière d'un service")
+        case .detectPackage: return L("Version d'un paquet Linux")
+        case .detectCommand: return L("Version affichée par une commande")
+        case .detectWindows: return L("Version d'un programme Windows")
         }
     }
 
@@ -108,7 +116,28 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .windowsRegistry: return L("Lit une valeur du registre et la compare à ce qui est attendu.")
         case .windowsSoftware: return L("Signale la machine si un logiciel donné figure parmi les programmes installés.")
         case .kbReport: return L("Réutilise ce que d'autres plugins ont déjà découvert, sans rien envoyer de plus à la cible.")
+        case .detectWeb, .detectBanner, .detectPackage, .detectCommand, .detectWindows:
+            return detectionSummary + " " + L("La version trouvée est enregistrée pour les plugins créés avec « Vulnérabilités connues (CVE) ».")
         }
+    }
+
+    private var detectionSummary: String {
+        switch self {
+        case .detectWeb: return L("Lit le numéro de version renvoyé par un serveur web.")
+        case .detectBanner: return L("Lit le numéro de version dans ce qu'un service annonce à la connexion.")
+        case .detectPackage: return L("Demande la version d'un paquet au gestionnaire de paquets (rpm ou dpkg).")
+        case .detectCommand: return L("Lance une commande sur la machine et y lit le numéro de version.")
+        case .detectWindows: return L("Cherche un programme parmi ceux installés et lit sa version.")
+        default: return ""
+        }
+    }
+
+    /// True for the templates that record a software version instead of reporting a problem.
+    var isDetection: Bool { group == .inventory }
+
+    /// The product recorded by a detection template, from its answers.
+    func product(_ s: PluginSpec) -> CPEProduct {
+        CPEProduct(s.value("cpe")) ?? CPEProduct(part: "a", vendor: "example", product: "example")
     }
 
     var symbol: String {
@@ -125,6 +154,11 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .windowsRegistry: return "list.bullet.rectangle"
         case .windowsSoftware: return "macwindow.badge.plus"
         case .kbReport: return "tray.full"
+        case .detectWeb: return "globe.badge.chevron.backward"
+        case .detectBanner: return "text.badge.checkmark"
+        case .detectPackage: return "shippingbox.circle"
+        case .detectCommand: return "apple.terminal"
+        case .detectWindows: return "pc"
         }
     }
 
@@ -200,7 +234,38 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
                 TemplateField(key: "item", label: L("Élément à lire"), fallback: "Host/OS"),
                 TemplateField(key: "text", label: L("Texte à y chercher"), hint: L("laisser vide pour signaler dès que l'élément existe"))
             ]
+        case .detectWeb:
+            return detectionFields("Example Server", "example:example_server") + [
+                TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
+                TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "Server: Example/([0-9.]+)"),
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+            ]
+        case .detectBanner:
+            return detectionFields("Example FTP Server", "example:example_ftp_server") + [
+                TemplateField(key: "port", label: L("Port"), fallback: "21", short: true),
+                TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "ExampleFTPd ([0-9.]+)")
+            ]
+        case .detectPackage:
+            return detectionFields("OpenSSL", "openssl:openssl") + [
+                TemplateField(key: "package", label: L("Nom du paquet"), hint: L("nom rpm ou deb"), fallback: "openssl")
+            ]
+        case .detectCommand:
+            return detectionFields("OpenSSL", "openssl:openssl") + [
+                TemplateField(key: "command", label: L("Commande à lancer"), fallback: "openssl version"),
+                TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "OpenSSL ([0-9][0-9a-z.]*)")
+            ]
+        case .detectWindows:
+            return detectionFields("7-Zip", "7-zip:7-zip") + [
+                TemplateField(key: "software", label: L("Nom du programme"), hint: L("ou une partie du nom, comme dans « Programmes et fonctionnalités »"), fallback: "7-Zip")
+            ]
         }
+    }
+
+    private func detectionFields(_ product: String, _ cpe: String) -> [TemplateField] {
+        [
+            TemplateField(key: "product", label: L("Nom du logiciel"), fallback: product),
+            TemplateField(key: "cpe", label: L("Identifiant CPE"), hint: L("éditeur:produit, comme dans la NVD"), fallback: cpe)
+        ]
     }
 
     // MARK: Report texts written for the user when left empty
@@ -257,6 +322,10 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             return ("The scan collected an information that needs attention.",
                     "The knowledge base item \(v("item")) collected during the scan matches the monitored condition.",
                     "Review the remote host.")
+        case .detectWeb, .detectBanner, .detectPackage, .detectCommand, .detectWindows:
+            return ("\(v("product")) is installed on the remote host.",
+                    "\(v("product")) was detected on the remote host and its version was recorded, so that the vulnerability checks of this product can compare it with the versions affected by known CVEs.",
+                    "n/a")
         }
     }
 
@@ -306,6 +375,30 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         var requirements = ""
         var local = false
         var body = ""
+        var attributes = ""
+
+        // Detection templates: what they record and how they report it.
+        let product = self.product(s)
+        if isDetection {
+            attributes = "  script_set_attribute(attribute:\"cpe\", value:\"\(product.uri)\");\n"
+        }
+        let detectionHead = """
+        app = \(nq(v("product")));
+        cpe = \(nq(product.uri));
+        """
+        /// The last step of a detection: the version goes into the knowledge base, then into the report.
+        func record(_ step: Int, port: String, extra: String = "") -> String {
+            """
+            # \(step). Record the version in the knowledge base, where the vulnerability checks
+            #    made with NASLab's CVE lookup read it, then report what was found.
+            set_kb_item(name:\(nq(product.kbKey)) + '/' + \(port) + '/0', value:version);
+            report = '\\n  Product : ' + app +
+                     '\\n  Version : ' + version +
+                     '\\n  CPE     : ' + cpe + ':' + version + '\\n'\(extra.isEmpty ? "" : " +\n         " + extra);
+            security_report_v4(port:\(port), severity:\(sev), extra:report);
+
+            """
+        }
 
         switch self {
         case .httpCheck:
@@ -642,6 +735,193 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             security_report_v4(port:port, severity:\(sev), extra:report);
 
             """
+        case .detectWeb:
+            let p = port(v("port"), 80)
+            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            requirements = "  script_require_ports(\"Services/www\", \(p));\n"
+            body = """
+            \(includes)
+            include("http.inc");
+
+            \(detectionHead)
+            port = get_http_port(default:\(p));
+
+            # 1. Ask for the page.
+            page = \(nq(v("path")));
+            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+
+            # 2. Find the version in the headers (res[1]) or the body (res[2]).
+            #    The parentheses of the pattern capture the version number.
+            text = res[1] + '\\n' + res[2];
+            match = pregmatch(pattern:\(nq(v("regex"))), string:text, icase:TRUE);
+            if (isnull(match) || isnull(match[1]))
+              audit(AUDIT_NOT_DETECT, app, port);
+            version = match[1];
+
+            \(record(3, port: "port", extra: "'  URL     : ' + build_url(port:port, qs:page) + '\\n'"))
+            """
+        case .detectBanner:
+            let p = port(v("port"), 21)
+            requirements = "  script_require_ports(\(p));\n"
+            body = """
+            \(includes)
+
+            \(detectionHead)
+            port = \(p);
+
+            # 1. Stop early if the port is closed.
+            if (!get_port_state(port))
+              audit(AUDIT_PORT_CLOSED, port);
+
+            # 2. Connect and read what the service announces.
+            soc = open_sock_tcp(port);
+            if (!soc)
+              audit(AUDIT_SOCK_FAIL, port);
+
+            banner = recv_line(socket:soc, length:1024);
+            close(soc);
+
+            if (isnull(banner))
+              audit(AUDIT_NO_BANNER, port);
+
+            # 3. Find the version: the parentheses of the pattern capture it.
+            match = pregmatch(pattern:\(nq(v("regex"))), string:banner, icase:TRUE);
+            if (isnull(match) || isnull(match[1]))
+              audit(AUDIT_NOT_DETECT, app, port);
+            version = match[1];
+
+            \(record(4, port: "port", extra: "'  Banner  : ' + chomp(banner) + '\\n'"))
+            """
+        case .detectPackage:
+            let pkg = v("package").filter { $0.isLetter || $0.isNumber || "+._-".contains($0) }
+            dependencies = "  script_dependencies(\"ssh_get_info.nasl\");\n"
+            requirements = "  script_require_keys(\"Host/local_checks_enabled\");\n"
+            local = true
+            body = """
+            \(includes)
+            include("ssh_func.inc");
+
+            \(detectionHead)
+            pkg = \(nq(pkg));
+
+            # 1. This check needs working credentials on the target.
+            if (!get_kb_item("Host/local_checks_enabled"))
+              audit(AUDIT_LOCAL_CHECKS_NOT_ENABLED);
+
+            # 2. Ask the package manager for the version, rpm first and dpkg otherwise.
+            #    Double quotes keep the \\n as is: rpm and dpkg-query turn it into a new line.
+            sock_g = ssh_open_connection();
+            if (!sock_g)
+              audit(AUDIT_FN_FAIL, "ssh_open_connection");
+
+            cmd = "if rpm -q " + pkg + " >/dev/null 2>&1; then rpm -q --qf '%{VERSION}-%{RELEASE}\\n' " + pkg +
+                  "; else dpkg-query -W -f='${Status}|${Version}\\n' " + pkg + " 2>/dev/null; fi";
+            out = ssh_cmd(cmd:cmd);
+            ssh_close_connection();
+            if (isnull(out)) out = '';
+
+            # 3. rpm prints "version-release", dpkg prints "install ok installed|version".
+            installed = NULL;
+            foreach line (split(out, keep:FALSE))
+            {
+              if ("|" >< line)
+              {
+                if ("install ok installed|" >< line)
+                  installed = ereg_replace(pattern:"^.*\\|", replace:"", string:line);
+              }
+              else if (line =~ "^[0-9]")
+                installed = line;
+              if (!isnull(installed) && strlen(installed)) break;
+            }
+            if (isnull(installed) || !strlen(installed))
+              audit(AUDIT_PACKAGE_NOT_INSTALLED, pkg);
+
+            # 4. Keep the upstream version, which the CVEs refer to: no epoch ("1:"),
+            #    no distribution release ("-1ubuntu2", "-27.el9"), no "+dfsg" suffix.
+            #    Distributions often backport fixes without changing it: check the advisories.
+            version = ereg_replace(pattern:"^[0-9]+:", replace:"", string:installed);
+            version = ereg_replace(pattern:"-[^-]*$", replace:"", string:version);
+            version = ereg_replace(pattern:"[+~].*$", replace:"", string:version);
+
+            \(record(5, port: "0", extra: "'  Package : ' + pkg + ' ' + installed + '\\n'"))
+            """
+        case .detectCommand:
+            dependencies = "  script_dependencies(\"ssh_get_info.nasl\");\n"
+            requirements = "  script_require_keys(\"Host/local_checks_enabled\");\n"
+            local = true
+            body = """
+            \(includes)
+            include("ssh_func.inc");
+
+            \(detectionHead)
+
+            # 1. This check needs working credentials on the target.
+            if (!get_kb_item("Host/local_checks_enabled"))
+              audit(AUDIT_LOCAL_CHECKS_NOT_ENABLED);
+
+            # 2. Open the SSH session with the credentials of the scan and run the command.
+            sock_g = ssh_open_connection();
+            if (!sock_g)
+              audit(AUDIT_FN_FAIL, "ssh_open_connection");
+
+            cmd = \(nq(v("command")));
+            out = ssh_cmd(cmd:cmd);
+            ssh_close_connection();
+            if (isnull(out)) out = '';
+
+            # 3. Find the version: the parentheses of the pattern capture it.
+            match = pregmatch(pattern:\(nq(v("regex"))), string:out, icase:TRUE);
+            if (isnull(match) || isnull(match[1]))
+              audit(AUDIT_NOT_INST, app);
+            version = match[1];
+
+            \(record(4, port: "0", extra: "'  Command : ' + cmd + '\\n'"))
+            """
+        case .detectWindows:
+            dependencies = "  script_dependencies(\"smb_hotfixes.nasl\");\n"
+            requirements = "  script_require_keys(\"SMB/Registry/Enumerated\");\n  script_require_ports(139, 445);\n"
+            local = true
+            body = """
+            \(includes)
+            include("smb_func.inc");
+
+            \(detectionHead)
+            software = \(nq(v("software")));
+            kb = \(nq(product.kbKey));
+
+            # 1. This check needs registry access with the credentials of the scan.
+            get_kb_item_or_exit("SMB/Registry/Enumerated");
+
+            # 2. Nessus already listed the installed programs in the knowledge base.
+            list = get_kb_list("SMB/Registry/HKLM/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/*/DisplayName");
+            if (isnull(list))
+              audit(AUDIT_KB_MISSING, "SMB/Registry/HKLM/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall");
+
+            # 3. For each program whose name contains the monitored one, read its version
+            #    and record it in the knowledge base, where the vulnerability checks made
+            #    with NASLab's CVE lookup read it.
+            port = kb_smb_transport();
+            n = 0;
+            report = '';
+            foreach item (keys(list))
+            {
+              if (tolower(software) >!< tolower(list[item])) continue;
+              version = get_kb_item(str_replace(string:item, find:"/DisplayName", replace:"/DisplayVersion"));
+              if (isnull(version) || !strlen(version)) version = 'unknown';
+              else set_kb_item(name:kb + '/' + port + '/' + n, value:version);
+              n++;
+              report += '\\n  Product : ' + list[item] +
+                        '\\n  Version : ' + version +
+                        '\\n  CPE     : ' + cpe + ':' + version + '\\n';
+            }
+
+            if (!n)
+              audit(AUDIT_NOT_INST, software);
+
+            # 4. Report what was found on the SMB port.
+            security_report_v4(port:port, severity:\(sev), extra:report);
+
+            """
         case .kbReport:
             let text = (s.values["text"] ?? "").trimmingCharacters(in: .whitespaces)
             let test = text.isEmpty ? "" : """
@@ -688,7 +968,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
           script_set_attribute(attribute:"solution", value:"\(q(s.solution, auto.solution))");
           script_set_attribute(attribute:"risk_factor", value:"\(s.risk)");
           script_set_attribute(attribute:"plugin_type", value:"\(local ? "local" : "remote")");
-          script_end_attributes();
+        \(attributes)  script_end_attributes();
 
           script_category(ACT_GATHER_INFO);
           script_family(english:"\(q(s.family, "Misc."))");
