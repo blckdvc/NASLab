@@ -328,6 +328,11 @@ final class AppState: ObservableObject {
         addPlugin(fileName: spec.fileName, source: source)
     }
 
+    /// Adds a plugin that checks the CVEs found in the NVD for a product.
+    func createCVEPlugin(_ spec: CVEPluginSpec) {
+        createPlugin(aiSource: CVEPlugin.render(spec), scriptID: spec.scriptID)
+    }
+
     /// Creates an audit file with a first check.
     func createAudit(_ spec: AuditSpec) {
         let title = spec.title.trimmingCharacters(in: .whitespaces)
