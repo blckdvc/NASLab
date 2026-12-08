@@ -585,3 +585,5 @@
 "Certificat retenu (SHA-256) :" = "Remembered certificate (SHA-256):";
 "Oublier le certificat" = "Forget the Certificate";
 "L'identité de Security Center n'est plus vérifiée par macOS : NASLab retient le certificat présenté au premier envoi et refuse ensuite tout autre certificat. À réserver à un lab ; sur un réseau que vous ne maîtrisez pas, vos clés d'API pourraient être interceptées lors de ce premier envoi." = "macOS no longer verifies the identity of Security Center: NASLab remembers the certificate presented on the first send and refuses any other one afterwards. Keep this for a lab; on a network you do not control, your API keys could be intercepted during that first send.";
+"Finder" = "Finder";
+"Afficher les libellés de la barre d'outils" = "Show Toolbar Labels";

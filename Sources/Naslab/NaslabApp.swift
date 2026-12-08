@@ -202,6 +202,7 @@ struct AppCommands: Commands {
     @ObservedObject var state: AppState
     @ObservedObject var zoom: Zoom
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("toolbarLabels") private var toolbarLabels = false
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
@@ -235,6 +236,9 @@ struct AppCommands: Commands {
             Button("Afficher l'aide") { state.inspectorTab = .help }.keyboardShortcut("2")
             Button("Afficher le sommaire") { state.inspectorTab = .outline }.keyboardShortcut("3")
                 .disabled(!state.isAudit)
+            Divider()
+            Toggle("Afficher les libellés de la barre d'outils", isOn: $toolbarLabels)
+                .keyboardShortcut("l", modifiers: [.command, .option])
             Divider()
         }
         CommandMenu("Plugin") {
