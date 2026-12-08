@@ -51,6 +51,8 @@ final class AppState: ObservableObject {
     @Published var inspectorTab: InspectorTab = .checks
     @Published var jump: JumpRequest?
     @Published var sheet: SheetKind?
+    /// Work that waits for the sheet on screen to be fully closed.
+    private var afterSheet: (() -> Void)?
     @Published var target: String = UserDefaults.standard.string(forKey: "target") ?? "" {
         didSet { if !Demo.enabled { UserDefaults.standard.set(target, forKey: "target") } }
     }
@@ -285,6 +287,28 @@ final class AppState: ObservableObject {
             try? text.write(to: workspace.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         lastSaved = text
+    }
+
+    /// Closes the sheet on screen, then runs `action` once it is gone, so that the main window never changes
+    /// while a sheet is still attached to it.
+    func closeSheet(then action: @escaping () -> Void) {
+        guard sheet != nil else { action(); return }
+        afterSheet = action
+        sheet = nil
+    }
+
+    /// Called by the main window when its sheet has closed, however it was closed.
+    func sheetDidClose() {
+        let action = afterSheet
+        afterSheet = nil
+        action?()
+        // A sheet closed outside a user event can leave no key window, which greys out the menus.
+        DispatchQueue.main.async {
+            guard NSApp.keyWindow == nil,
+                  let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
+            else { return }
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     func createPlugin(_ spec: PluginSpec) {

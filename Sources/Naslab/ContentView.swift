@@ -94,7 +94,7 @@ struct ContentView: View {
                 .help("Envoyer à la console Tenable qui gère les scanners")
             }
         }
-        .sheet(item: $state.sheet) { kind in
+        .sheet(item: $state.sheet, onDismiss: { state.sheetDidClose() }) { kind in
             Group {
                 switch kind {
                 case .newPlugin: NewPluginSheet()
