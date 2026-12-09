@@ -72,6 +72,8 @@ final class AppState: ObservableObject {
     var selectedPlugin: PluginFile? { plugins.first { $0.name == selection } }
     var selectedKind: FileKind { FileKind.of(selection ?? "") }
     var isAudit: Bool { selection != nil && selectedKind == .audit }
+    /// Set when the selected plugin reads accounts that only a scan policy provides, so its test results are unreliable.
+    var credentialWarning: String? { isAudit || selection == nil ? nil : CredentialNeed.warning(for: text) }
     var selectedURL: URL? { selection.map { workspace.appendingPathComponent($0) } }
     var errorCount: Int { issues.filter { $0.severity == .error }.count }
     var warningCount: Int { issues.filter { $0.severity == .warning }.count }
@@ -490,7 +492,8 @@ final class AppState: ObservableObject {
         let settings = NessusSettings.load()
         if let problem = settings.problem() { fail(problem); return }
         execute(Plans.run(file: url, target: t, settings: settings),
-                success: L("Le plugin s'est exécuté jusqu'au bout. S'il n'affiche rien ci-dessus, il a jugé que la cible n'était pas concernée."))
+                success: L("Le plugin s'est exécuté jusqu'au bout. S'il n'affiche rien ci-dessus, il a jugé que la cible n'était pas concernée."),
+                warning: credentialWarning)
     }
 
     /// Where a plugin can be deployed: the main Nessus, then each extra scanner.
@@ -574,8 +577,10 @@ final class AppState: ObservableObject {
         runState = .failed
     }
 
-    private func execute(_ steps: [CommandStep], success: String) {
-        output = ""
+    /// `warning`, when set, is shown before the steps and recalled after them.
+    private func execute(_ steps: [CommandStep], success: String, warning: String? = nil) {
+        output = warning.map { "⚠ " + $0 + "\n\n" } ?? ""
+        let reminder = warning == nil ? "" : "⚠ " + L("Ce plugin a tourné sans les identifiants d'un scan : ce résultat n'est pas fiable.") + "\n"
         runState = .running
         runTask = Task {
             for step in steps {
@@ -587,12 +592,14 @@ final class AppState: ObservableObject {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 if code != 0 {
                     self.output += "\n" + L("Échec (code %d).", Int(code)) + " " + AppState.hint(for: self.output) + "\n"
+                    self.output += reminder
                     self.runState = .failed
                     return
                 }
                 self.output += "\n"
             }
             self.output += "✓ " + success + "\n"
+            self.output += reminder
             self.runState = .succeeded
         }
     }

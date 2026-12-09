@@ -650,3 +650,22 @@
 "Régénérer" = "Regenerate";
 "Voici la description d'origine de ce plugin. Modifiez-la si besoin : la version actuelle sera placée dans la corbeille." = "This is the description this plugin was first generated from. Change it if needed: the current version will be moved to the Trash.";
 "Ce plugin n'a pas été écrit par l'IA de NASLab : la description ci-dessous reprend son synopsis et sa description. Précisez-la si besoin : la version actuelle sera placée dans la corbeille." = "This plugin was not written by NASLab's AI: the description below is taken from its synopsis and description. Refine it if needed: the current version will be moved to the Trash.";
+
+/* Authentication of the web templates */
+"Connexion au site" = "Sign-in to the site";
+"le compte se saisit dans la politique de scan, jamais dans le plugin" = "the account is entered in the scan policy, never in the plugin";
+"Aucune" = "None";
+"Identifiants HTTP du scan (Basic)" = "Scan HTTP credentials (Basic)";
+"Session web du scan (formulaire)" = "Scan web session (login form)";
+"Identifiants propres au plugin" = "Plugin's own credentials";
+"Déclare un réglage du plugin, que l'on remplit dans la politique de scan. Le type « password » masque la saisie : c'est là que va un compte propre au plugin, jamais dans le code." = "Declares a setting of the plugin, filled in the scan policy. The “password” type hides what is typed: an account specific to the plugin goes there, never in the code.";
+"Lit la valeur saisie dans la politique de scan pour un réglage déclaré par script_add_preference." = "Reads the value entered in the scan policy for a setting declared with script_add_preference.";
+
+/* Test of a plugin that needs credentials */
+"compte SSH" = "SSH account";
+"compte Windows" = "Windows account";
+"compte web" = "web account";
+"réglages du plugin" = "plugin settings";
+"Ce plugin a besoin d'identifiants que seule une politique de scan fournit (%@). Le test lance nasl seul, sans eux : le plugin s'arrêtera probablement à l'étape de connexion, et un résultat vide ne prouve pas que la cible n'est pas concernée. Pour un résultat fiable, lancez-le dans un scan Nessus avec les identifiants renseignés." = "This plugin needs credentials that only a scan policy provides (%@). The test runs nasl alone, without them: the plugin will probably stop at its sign-in step, and an empty result does not prove the target is unaffected. For a reliable result, run it in a Nessus scan with the credentials set.";
+"Ce plugin a tourné sans les identifiants d'un scan : ce résultat n'est pas fiable." = "This plugin ran without the credentials of a scan: this result is not reliable.";
+"Identifiants requis" = "Credentials required";
