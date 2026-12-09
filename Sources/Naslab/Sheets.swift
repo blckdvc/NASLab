@@ -29,6 +29,22 @@ struct NewPluginSheet: View {
     @State private var originalName = ""
     /// Whether the AI description was read back from the plugin being rewritten.
     @State private var aiSeeded = false
+    /// For an edit: what the plugin was made with (a template's raw value, "ai" or "cve"), marked in the list.
+    @State private var origin: String?
+
+    private var originGroup: TemplateGroup? {
+        if origin == "cve" { return .inventory }
+        return origin.flatMap(PluginTemplate.init(rawValue:))?.group
+    }
+
+    /// The yellow dot that marks what the edited plugin was made with.
+    private func originDot(_ on: Bool) -> some View {
+        Circle().fill(Color.yellow).frame(width: 8 * zoom.factor, height: 8 * zoom.factor)
+            .overlay(Circle().stroke(Color.orange.opacity(0.6), lineWidth: 0.5))
+            .opacity(on ? 1 : 0)
+            .help(L("Utilisé par ce plugin"))
+            .accessibilityHidden(!on)
+    }
 
     private enum EditNote { case saved, handEdited, guessed, unknown }
 
@@ -65,20 +81,32 @@ struct NewPluginSheet: View {
             Divider()
             HStack(alignment: .top, spacing: 0) {
                 if regenerating == nil {
+                    ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 5 * z) {
                             Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
-                            aiRow.padding(.top, 4 * z)
+                            aiRow.padding(.top, 4 * z).id("ai")
                             ForEach(TemplateGroup.allCases) { group in
-                                Text(group.title).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
-                                    .textCase(.uppercase).padding(.top, 7 * z)
-                                ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
-                                    templateRow(t)
+                                HStack(spacing: 5 * z) {
+                                    Text(group.title).zfont(10.5, weight: originGroup == group ? .bold : .semibold)
+                                        .foregroundStyle(originGroup == group ? .primary : .tertiary)
+                                        .textCase(.uppercase)
+                                    if originGroup == group { originDot(true) }
                                 }
-                                if group == .inventory { cveRow }
+                                .padding(.top, 7 * z)
+                                ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
+                                    templateRow(t).id(t.rawValue)
+                                }
+                                if group == .inventory { cveRow.id("cve") }
                             }
                         }
                         .padding(16 * z)
+                    }
+                    .onChange(of: origin) { _, id in
+                        guard let id else { return }
+                        // Once the list is laid out: bring what the plugin was made with into view.
+                        DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                    }
                     }
                     .frame(width: 330 * z)
 
@@ -254,7 +282,10 @@ struct NewPluginSheet: View {
                 Image(systemName: "sparkles").font(.system(size: 14 * z))
                     .frame(width: 22 * z).foregroundStyle(aiMode ? Color.accentColor : .secondary)
                 VStack(alignment: .leading, spacing: 1 * z) {
-                    Text("Décrire librement (IA)").zfont(12.5, weight: aiMode ? .semibold : .regular)
+                    HStack(spacing: 5 * z) {
+                        Text("Décrire librement (IA)").zfont(12.5, weight: aiMode ? .semibold : .regular)
+                        if origin == "ai" { originDot(true) }
+                    }
                     Text("Un modèle d'IA écrit le plugin à partir de votre description.").zfont(10.5).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -397,6 +428,7 @@ struct NewPluginSheet: View {
         if let saved = SavedSettings.extract(from: source) {
             if saved.isCVE {
                 cveMode = true
+                origin = "cve"
                 if let family = saved.family { spec.family = family }
                 if let author = saved.author, !author.isEmpty { spec.author = author }
                 cve.productText = saved.cveProduct ?? ""
@@ -411,6 +443,7 @@ struct NewPluginSheet: View {
             if let saved = saved.pluginSpec(scriptID: id) {
                 spec = saved
                 originalName = saved.name
+                origin = saved.template.rawValue
                 editNote = SavedSettings.source(for: saved) == source ? .saved : .handEdited
                 return
             }
@@ -418,6 +451,7 @@ struct NewPluginSheet: View {
         // Written by the AI generator: edit the request it was made from.
         if AIRequestNote.extract(from: source) != nil {
             startRegeneration(name)
+            origin = "ai"
             return
         }
         // Made before the settings were kept, or by hand: keep what the report says, and guess the template.
@@ -426,6 +460,7 @@ struct NewPluginSheet: View {
         aiSeeded = !aiText.isEmpty
         if let t = SavedSettings.guessTemplate(of: source) {
             spec.template = t
+            origin = t.rawValue
             editNote = .guessed
         } else {
             editNote = .unknown
@@ -453,6 +488,7 @@ struct NewPluginSheet: View {
                     .frame(width: 22 * z).foregroundStyle(on ? Color.accentColor : .secondary)
                 Text(t.title).zfont(12.5, weight: on ? .semibold : .regular)
                 Spacer(minLength: 0)
+                if origin == t.rawValue { originDot(true) }
             }
             .padding(.horizontal, 9 * z).padding(.vertical, 6 * z)
             .background(RoundedRectangle(cornerRadius: 7 * z)
@@ -489,7 +525,10 @@ struct NewPluginSheet: View {
                 Image(systemName: "exclamationmark.shield").font(.system(size: 14 * z))
                     .frame(width: 22 * z).foregroundStyle(cveMode ? Color.accentColor : .secondary)
                 VStack(alignment: .leading, spacing: 1 * z) {
-                    Text("Vulnérabilités connues (CVE)").zfont(12.5, weight: cveMode ? .semibold : .regular)
+                    HStack(spacing: 5 * z) {
+                        Text("Vulnérabilités connues (CVE)").zfont(12.5, weight: cveMode ? .semibold : .regular)
+                        if origin == "cve" { originDot(true) }
+                    }
                     Text("Récupère les CVE d'un logiciel détecté dans la NVD.").zfont(10.5).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
