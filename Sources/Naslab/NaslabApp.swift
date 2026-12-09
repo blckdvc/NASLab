@@ -114,10 +114,20 @@ struct NaslabApp: App {
                     for f in t.fields where f.options.isEmpty { spec.values[f.key] = "a'b\"c\\d (e) $x; `id`" }
                     for f in t.fields where !f.options.isEmpty { spec.values[f.key] = f.options.last!.0 }
                 }
-                let source = t.render(spec)
+                if hostile { spec.synopsis = "line one\nline two \u{2028} \"q\" # = {}" }
+                // As written by the app: with the settings kept at the top, so that the plugin can be edited.
+                let source = SavedSettings.source(for: spec)
                 let issues = Linter.lint(source).issues.filter { $0.severity != .info }
                 print("\(issues.isEmpty ? "ok  " : "FAIL") \(t.rawValue)\(hostile ? " (hostile answers)" : "")")
                 for issue in issues { print("     line \(issue.line): \(issue.title)"); failures += 1 }
+                // Edit: the settings read back from the file must give the same plugin.
+                let back = SavedSettings.extract(from: source)?.pluginSpec(scriptID: spec.scriptID)
+                if back.map(SavedSettings.source(for:)) != source {
+                    print("     FAIL the settings kept in the file do not give the same plugin back"); failures += 1
+                }
+                // Plugins made before the settings were kept: the template is guessed from the code.
+                let guess = SavedSettings.guessTemplate(of: t.render(spec))
+                if guess != t { print("     note: template guessed as \(guess?.rawValue ?? "none")") }
                 if let out, !hostile {
                     try? source.write(to: out.appendingPathComponent(t.rawValue + ".nasl"), atomically: true, encoding: .utf8)
                 }
@@ -254,6 +264,9 @@ struct AppCommands: Commands {
             Button("Publier sur une console…") { state.sheet = .publish }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(state.selection == nil || state.runState == .running)
+            Button("Modifier…") { if let name = state.selection { state.edit(name) } }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(state.selection == nil || state.runState == .running || state.isAudit)
             Button("Régénérer avec l'IA…") { if let name = state.selection { state.regenerate(name) } }
                 .disabled(state.selection == nil || state.runState == .running || state.isAudit)
             Divider()

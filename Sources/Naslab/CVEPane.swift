@@ -19,6 +19,8 @@ final class CVELookupModel: ObservableObject {
     /// The product and version of the last search, which the plugin is made for.
     @Published var searchedProduct: CPEProduct?
     @Published var searchedVersion: String?
+    /// When a CVE plugin is edited: the CVEs it checked, the only ones kept after the next search.
+    var keep: Set<String>?
     private var task: Task<Void, Never>?
 
     var product: CPEProduct? { CPEProduct(productText) }
@@ -37,6 +39,11 @@ final class CVELookupModel: ObservableObject {
                 results = items
                 self.truncated = truncated
                 selected = Set(items.map(\.id))
+                if let keep = self.keep {
+                    let kept = selected.intersection(keep)
+                    if !kept.isEmpty { selected = kept }
+                    self.keep = nil
+                }
                 searchedProduct = product
                 searchedVersion = v.isEmpty ? nil : v
                 searched = true
