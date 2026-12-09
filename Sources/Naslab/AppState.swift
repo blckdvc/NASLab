@@ -16,7 +16,7 @@ struct PluginFile: Identifiable, Hashable {
 enum RunState { case idle, running, succeeded, failed }
 enum InspectorTab: String { case checks, outline, help }
 enum SheetKind: String, Identifiable {
-    case newPlugin, deploy, newAudit, addCheck, publish, regenerate
+    case newPlugin, deploy, newAudit, addCheck, publish, regenerate, edit
     var id: String { rawValue }
 }
 
@@ -53,6 +53,8 @@ final class AppState: ObservableObject {
     @Published var sheet: SheetKind?
     /// The plugin that the "regenerate" sheet rewrites.
     @Published var regenerating: String?
+    /// The plugin that the "edit" sheet reopens.
+    @Published var editing: String?
     /// Work that waits for the sheet on screen to be fully closed.
     private var afterSheet: (() -> Void)?
     @Published var target: String = UserDefaults.standard.string(forKey: "target") ?? "" {
@@ -316,7 +318,8 @@ final class AppState: ObservableObject {
     }
 
     func createPlugin(_ spec: PluginSpec) {
-        addPlugin(fileName: spec.fileName, source: spec.template.render(spec))
+        // The answers are kept in the file, so that the plugin can be edited later.
+        addPlugin(fileName: spec.fileName, source: SavedSettings.source(for: spec))
     }
 
     /// Adds a plugin written by the AI generator; the file is named after its script_name.
@@ -340,29 +343,46 @@ final class AppState: ObservableObject {
         sheet = .regenerate
     }
 
+    /// Opens the "New plugin" sheet on an existing plugin, prefilled with the answers it was made from.
+    func edit(_ name: String) {
+        guard FileKind.of(name) == .nasl, runState != .running else { return }
+        select(name)
+        editing = name
+        sheet = .edit
+    }
+
     /// Replaces a plugin with a newly generated version. The previous version goes to the Trash, so that it can
-    /// be put back from the Finder.
-    func replacePlugin(_ name: String, source: String) {
+    /// be put back from the Finder. With `fileName`, the new version takes that name (made unique if needed).
+    func replacePlugin(_ name: String, fileName: String? = nil, source: String) {
         if selection == name {
             flushSave()
             selection = nil
         }
+        var newName = name
+        if let fileName, fileName != name {
+            newName = fileName
+            var n = 2
+            while plugins.contains(where: { $0.name == newName && $0.name != name }) {
+                newName = fileName.replacingOccurrences(of: ".nasl", with: "_\(n).nasl")
+                n += 1
+            }
+        }
         if Demo.enabled {
-            demoFiles[name] = source
+            demoFiles[name] = nil
+            demoFiles[newName] = source
             rebuildDemoList()
         } else {
-            let url = workspace.appendingPathComponent(name)
-            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
-            try? source.write(to: url, atomically: true, encoding: .utf8)
+            try? FileManager.default.trashItem(at: workspace.appendingPathComponent(name), resultingItemURL: nil)
+            try? source.write(to: workspace.appendingPathComponent(newName), atomically: true, encoding: .utf8)
             rescan()
         }
-        select(name)
+        select(newName)
         inspectorTab = .checks
     }
 
     /// Adds a plugin that checks the CVEs found in the NVD for a product.
     func createCVEPlugin(_ spec: CVEPluginSpec) {
-        createPlugin(aiSource: CVEPlugin.render(spec), scriptID: spec.scriptID)
+        createPlugin(aiSource: SavedSettings.source(for: spec), scriptID: spec.scriptID)
     }
 
     /// Creates an audit file with a first check.

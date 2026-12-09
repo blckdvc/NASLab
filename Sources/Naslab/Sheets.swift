@@ -5,6 +5,8 @@ import SwiftUI
 struct NewPluginSheet: View {
     /// The plugin to rewrite with the AI generator, or nil to create a new one.
     var regenerating: String? = nil
+    /// The plugin to reopen with the answers it was made from, or nil to create a new one.
+    var editing: String? = nil
     @EnvironmentObject var state: AppState
     @EnvironmentObject var zoom: Zoom
     @Environment(\.dismiss) private var dismiss
@@ -21,10 +23,21 @@ struct NewPluginSheet: View {
     @StateObject private var cve = CVELookupModel()
     /// For a regeneration: whether the description is the one the plugin was first generated from.
     @State private var originalRequest = false
+    /// For an edit: what the sheet could read back from the plugin.
+    @State private var editNote: EditNote?
+    /// For an edit: the name the plugin had, so that its file is renamed only when the name changes.
+    @State private var originalName = ""
+    /// Whether the AI description was read back from the plugin being rewritten.
+    @State private var aiSeeded = false
+
+    private enum EditNote { case saved, handEdited, guessed, unknown }
+
+    /// The plugin that this sheet rewrites, if any.
+    private var target: String? { regenerating ?? editing }
 
     private var idProblem: String? {
         if !Linter.customIDRange.contains(spec.scriptID) { return L("L'identifiant doit être compris entre 900001 et 999999.") }
-        if let p = state.plugins.first(where: { $0.scriptID == spec.scriptID && $0.name != regenerating }) {
+        if let p = state.plugins.first(where: { $0.scriptID == spec.scriptID && $0.name != target }) {
             return L("Cet identifiant est déjà utilisé par « %@ ».", p.name)
         }
         return nil
@@ -41,6 +54,8 @@ struct NewPluginSheet: View {
             Group {
                 if let regenerating {
                     Text(L("Régénérer « %@ » avec l'IA", regenerating))
+                } else if let editing {
+                    Text(L("Modifier « %@ »", editing))
                 } else {
                     Text("Nouveau plugin")
                 }
@@ -92,24 +107,38 @@ struct NewPluginSheet: View {
                 } else {
                     Text(L("Fichier : %@", spec.fileName)).zfont(11, design: .monospaced).foregroundStyle(.secondary)
                 }
+                if editing != nil && !aiBusy {
+                    Text("L'ancienne version ira dans la corbeille.").zfont(11).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Annuler") { aiTask?.cancel(); cve.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 if aiMode {
-                    Button(regenerating == nil ? L("Générer avec l'IA") : L("Régénérer")) { generateWithAI() }
+                    Button(target == nil ? L("Générer avec l'IA") : L("Régénérer")) { generateWithAI() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(aiBusy || !hasKey || idProblem != nil
                                   || aiText.trimmingCharacters(in: .whitespacesAndNewlines).count < 10)
                 } else if cveMode {
-                    Button("Générer le plugin de vulnérabilité") {
+                    Button(editing == nil ? L("Générer le plugin de vulnérabilité") : L("Mettre à jour le plugin")) {
                         let cveSpec = cveSpec
-                        state.closeSheet { state.createCVEPlugin(cveSpec) }
+                        if let editing {
+                            state.closeSheet { state.replacePlugin(editing, source: SavedSettings.source(for: cveSpec)) }
+                        } else {
+                            state.closeSheet { state.createCVEPlugin(cveSpec) }
+                        }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(idProblem != nil || cve.busy || cve.searchedProduct == nil || cve.chosen.isEmpty)
                 } else {
-                    Button("Générer le plugin") {
+                    Button(editing == nil ? L("Générer le plugin") : L("Mettre à jour le plugin")) {
                         let spec = spec
-                        state.closeSheet { state.createPlugin(spec) }
+                        if let editing {
+                            state.closeSheet {
+                                state.replacePlugin(editing, fileName: spec.name == originalName ? nil : spec.fileName,
+                                    source: SavedSettings.source(for: spec))
+                            }
+                        } else {
+                            state.closeSheet { state.createPlugin(spec) }
+                        }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(idProblem != nil || spec.name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -123,6 +152,10 @@ struct NewPluginSheet: View {
             spec.scriptID = state.nextFreeID
             if let regenerating {
                 startRegeneration(regenerating)
+                return
+            }
+            if let editing {
+                startEdit(editing)
                 return
             }
             if Demo.enabled {
@@ -145,6 +178,16 @@ struct NewPluginSheet: View {
             VStack(alignment: .leading, spacing: 9 * z) {
                 Text(spec.template.summary).zfont(12).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let editNote, editNote != .saved {
+                    aiNotice(editNote == .handEdited ? "pencil.circle.fill" : "info.circle.fill", .orange,
+                             editNote == .handEdited
+                             ? L("Le code de ce plugin a été modifié à la main depuis sa création : ces modifications seront remplacées par le code du modèle. L'ancienne version ira dans la corbeille.")
+                             : editNote == .guessed
+                             ? L("Ce plugin a été créé avant que NASLab n'enregistre ses réglages : le modèle a été deviné d'après son code, et seuls le nom, l'identifiant, la sévérité et la famille ont pu être repris. Complétez les détails du test, ou choisissez un autre modèle à gauche.")
+                             : L("NASLab n'a pas retrouvé les réglages de ce plugin (créé à la main ou avant NASLab 0.7) : seuls le nom, l'identifiant, la sévérité et la famille ont été repris. Choisissez le modèle à gauche et complétez les détails, ou décrivez-le à l'IA.")) {
+                        EmptyView()
+                    }
+                }
 
                 Text("2. Les détails du test").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
                 ForEach(spec.template.fields) { f in
@@ -232,7 +275,7 @@ struct NewPluginSheet: View {
                 Text("Décrivez le contrôle avec vos mots, en français ou en anglais. Le plugin est écrit par un modèle d'IA, puis relu par les vérifications de NASLab.")
                     .zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
-                if regenerating != nil {
+                if aiSeeded {
                     aiNotice(originalRequest ? "arrow.clockwise.circle.fill" : "info.circle.fill", .accentColor,
                              originalRequest
                              ? L("Voici la description d'origine de ce plugin. Modifiez-la si besoin : la version actuelle sera placée dans la corbeille.")
@@ -305,9 +348,9 @@ struct NewPluginSheet: View {
         request.family = spec.family
         request.author = spec.author
         // The plugin being rewritten keeps its identifier: it must not count as a duplicate.
-        let used = state.usedIDs.filter { $0.value != regenerating }
+        let target = self.target
+        let used = state.usedIDs.filter { $0.value != target }
         let description = aiText
-        let target = regenerating
         aiBusy = true
         aiError = nil
         aiTask = Task { @MainActor in
@@ -339,9 +382,58 @@ struct NewPluginSheet: View {
         let source = state.source(of: name) ?? ""
         let seed = RegenerationSeed(source: source)
         aiText = seed.description
+        aiSeeded = true
         originalRequest = seed.isOriginal
         if let id = state.plugins.first(where: { $0.name == name })?.scriptID { spec.scriptID = id }
         if let risk = seed.risk { spec.risk = risk }
+        if let family = seed.family { spec.family = family }
+    }
+
+    /// Prefills the sheet from the plugin being edited: its saved answers, or what can be read back from its code.
+    private func startEdit(_ name: String) {
+        let source = state.source(of: name) ?? ""
+        let id = state.plugins.first(where: { $0.name == name })?.scriptID ?? spec.scriptID
+        spec.scriptID = id
+        if let saved = SavedSettings.extract(from: source) {
+            if saved.isCVE {
+                cveMode = true
+                if let family = saved.family { spec.family = family }
+                if let author = saved.author, !author.isEmpty { spec.author = author }
+                cve.productText = saved.cveProduct ?? ""
+                cve.appName = saved.cveApp ?? ""
+                cve.version = saved.cveVersion ?? ""
+                cve.name = saved.name ?? ""
+                cve.keep = saved.cves.map(Set.init)
+                editNote = .saved
+                cve.search()
+                return
+            }
+            if let saved = saved.pluginSpec(scriptID: id) {
+                spec = saved
+                originalName = saved.name
+                editNote = SavedSettings.source(for: saved) == source ? .saved : .handEdited
+                return
+            }
+        }
+        // Written by the AI generator: edit the request it was made from.
+        if AIRequestNote.extract(from: source) != nil {
+            startRegeneration(name)
+            return
+        }
+        // Made before the settings were kept, or by hand: keep what the report says, and guess the template.
+        let seed = RegenerationSeed(source: source)
+        aiText = seed.description
+        aiSeeded = !aiText.isEmpty
+        if let t = SavedSettings.guessTemplate(of: source) {
+            spec.template = t
+            editNote = .guessed
+        } else {
+            editNote = .unknown
+        }
+        spec.name = RegenerationSeed.call("script_name", in: source) ?? ""
+        originalName = spec.name
+        if let risk = seed.risk { spec.risk = risk }
+        else if spec.template.isDetection { spec.risk = "None" }
         if let family = seed.family { spec.family = family }
     }
 

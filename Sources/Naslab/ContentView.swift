@@ -103,6 +103,7 @@ struct ContentView: View {
                 case .addCheck: NewAuditSheet(append: true)
                 case .publish: PublishSheet()
                 case .regenerate: NewPluginSheet(regenerating: state.regenerating)
+                case .edit: NewPluginSheet(editing: state.editing)
                 }
             }
             .environmentObject(state)
@@ -195,6 +196,10 @@ struct Sidebar: View {
     @ViewBuilder
     private func rowMenu(_ p: PluginFile) -> some View {
         if p.kind == .nasl {
+            Button { state.edit(p.name) } label: {
+                Label("Modifier…", systemImage: "slider.horizontal.3")
+            }
+            .disabled(state.runState == .running)
             Button { state.regenerate(p.name) } label: {
                 Label("Régénérer avec l'IA…", systemImage: "sparkles")
             }
