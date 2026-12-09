@@ -16,7 +16,7 @@ struct PluginFile: Identifiable, Hashable {
 enum RunState { case idle, running, succeeded, failed }
 enum InspectorTab: String { case checks, outline, help }
 enum SheetKind: String, Identifiable {
-    case newPlugin, deploy, newAudit, addCheck, publish
+    case newPlugin, deploy, newAudit, addCheck, publish, regenerate
     var id: String { rawValue }
 }
 
@@ -51,6 +51,8 @@ final class AppState: ObservableObject {
     @Published var inspectorTab: InspectorTab = .checks
     @Published var jump: JumpRequest?
     @Published var sheet: SheetKind?
+    /// The plugin that the "regenerate" sheet rewrites.
+    @Published var regenerating: String?
     /// Work that waits for the sheet on screen to be fully closed.
     private var afterSheet: (() -> Void)?
     @Published var target: String = UserDefaults.standard.string(forKey: "target") ?? "" {
@@ -328,6 +330,34 @@ final class AppState: ObservableObject {
             }
         }
         addPlugin(fileName: spec.fileName, source: source)
+    }
+
+    /// Opens the AI generator on an existing plugin, prefilled with the request it was first made from.
+    func regenerate(_ name: String) {
+        guard FileKind.of(name) == .nasl, runState != .running else { return }
+        select(name)
+        regenerating = name
+        sheet = .regenerate
+    }
+
+    /// Replaces a plugin with a newly generated version. The previous version goes to the Trash, so that it can
+    /// be put back from the Finder.
+    func replacePlugin(_ name: String, source: String) {
+        if selection == name {
+            flushSave()
+            selection = nil
+        }
+        if Demo.enabled {
+            demoFiles[name] = source
+            rebuildDemoList()
+        } else {
+            let url = workspace.appendingPathComponent(name)
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            try? source.write(to: url, atomically: true, encoding: .utf8)
+            rescan()
+        }
+        select(name)
+        inspectorTab = .checks
     }
 
     /// Adds a plugin that checks the CVEs found in the NVD for a product.
