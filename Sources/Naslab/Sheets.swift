@@ -88,15 +88,15 @@ struct NewPluginSheet: View {
                                   || aiText.trimmingCharacters(in: .whitespacesAndNewlines).count < 10)
                 } else if cveMode {
                     Button("Générer le plugin de vulnérabilité") {
-                        state.createCVEPlugin(cveSpec)
-                        dismiss()
+                        let cveSpec = cveSpec
+                        state.closeSheet { state.createCVEPlugin(cveSpec) }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(idProblem != nil || cve.busy || cve.searchedProduct == nil || cve.chosen.isEmpty)
                 } else {
                     Button("Générer le plugin") {
-                        state.createPlugin(spec)
-                        dismiss()
+                        let spec = spec
+                        state.closeSheet { state.createPlugin(spec) }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(idProblem != nil || spec.name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -282,13 +282,16 @@ struct NewPluginSheet: View {
         let used = state.usedIDs
         aiBusy = true
         aiError = nil
-        aiTask = Task {
+        aiTask = Task { @MainActor in
             do {
                 let source = Demo.enabled ? try await DemoData.simulateAI(request)
                                           : try await AIGenerator.generate(request, otherIDs: used)
                 guard !Task.isCancelled else { return }
-                state.createPlugin(aiSource: source, scriptID: request.scriptID)
-                dismiss()
+                // The answer arrives outside any user event: closing the sheet with dismiss() while the main
+                // window changes under it can leave the window stuck behind an invisible sheet, with the
+                // menus and toolbar disabled. Close it through the app state, and add the plugin once it is gone.
+                state.closeSheet { state.createPlugin(aiSource: source, scriptID: request.scriptID) }
+                return
             } catch {
                 guard !Task.isCancelled else { return }
                 aiError = error.localizedDescription

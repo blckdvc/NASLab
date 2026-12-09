@@ -50,51 +50,51 @@ struct ContentView: View {
                     Divider()
                     Button("Importer un fichier…") { state.importFiles() }
                 } label: {
-                    Label("Nouveau", systemImage: "plus")
+                    ToolbarLabel(title: "Nouveau", symbol: "plus.circle.fill", color: .accentColor)
                 } primaryAction: {
                     state.sheet = .newPlugin
                 }
                 .help("Créer un plugin ou un fichier d'audit, ou importer un fichier existant")
                 if state.isAudit {
                     Button { state.sheet = .addCheck } label: {
-                        Label("Ajouter un contrôle", systemImage: "text.badge.plus")
+                        ToolbarLabel(title: "Ajouter un contrôle", symbol: "text.badge.plus", color: .accentColor)
                     }
                     .help("Ajouter un contrôle à ce fichier d'audit")
                 }
                 Button { state.revealSelected() } label: {
-                    Label("Afficher dans le Finder", systemImage: "folder")
+                    ToolbarLabel(title: "Finder", symbol: "folder.fill", color: .blue)
                 }
                 .disabled(state.selection == nil)
                 .help("Afficher le fichier dans le Finder")
                 Button { state.confirmDelete = true } label: {
-                    Label("Corbeille", systemImage: "trash")
+                    ToolbarLabel(title: "Corbeille", symbol: "trash.fill", color: .secondary)
                 }
                 .disabled(state.selection == nil)
                 .help("Placer le plugin dans la corbeille")
 
                 if state.runState == .running {
-                    Button { state.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }
+                    Button { state.stop() } label: { ToolbarLabel(title: "Arrêter", symbol: "stop.circle.fill", color: .red) }
                         .help("Arrêter la commande en cours")
                 } else {
-                    Button { state.runSelected() } label: { Label("Tester", systemImage: "play.fill") }
+                    Button { state.runSelected() } label: { ToolbarLabel(title: "Tester", symbol: "play.circle.fill", color: .green) }
                         .disabled(state.selection == nil || state.isAudit)
                         .help(state.isAudit ? L("Un fichier d'audit ne se teste pas avec nasl : il se téléverse dans une politique de scan.")
                                             : L("Exécuter le plugin contre la cible avec nasl"))
                 }
                 Button { state.sheet = .deploy } label: {
-                    Label("Déployer", systemImage: "shippingbox")
+                    ToolbarLabel(title: "Déployer", symbol: "shippingbox.fill", color: .orange)
                 }
                 .disabled(state.selection == nil || state.runState == .running || state.isAudit)
                 .help(state.isAudit ? L("Un fichier d'audit ne s'installe pas dans Nessus : il se téléverse dans une politique de scan.")
                                     : L("Installer le plugin dans Nessus"))
                 Button { state.sheet = .publish } label: {
-                    Label("Publier", systemImage: "icloud.and.arrow.up")
+                    ToolbarLabel(title: "Publier", symbol: "icloud.and.arrow.up.fill", color: .purple)
                 }
                 .disabled(state.selection == nil || state.runState == .running)
                 .help("Envoyer à la console Tenable qui gère les scanners")
             }
         }
-        .sheet(item: $state.sheet) { kind in
+        .sheet(item: $state.sheet, onDismiss: { state.sheetDidClose() }) { kind in
             Group {
                 switch kind {
                 case .newPlugin: NewPluginSheet()
@@ -540,4 +540,36 @@ struct WindowConfigurator: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> NSView { Probe() }
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+// MARK: Toolbar
+
+/// A toolbar button's label: a filled, coloured symbol that stands out from the window, and its title,
+/// shown next to it when the user turns on « Afficher les libellés » in the View menu.
+struct ToolbarLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let color: Color
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage("toolbarLabels") private var showTitle = false
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(isEnabled ? color : Color.secondary)
+                .font(.system(size: 15, weight: .medium))
+        }
+        // Set on the label itself, so that the toolbar does not impose its icon-only style.
+        .labelStyle(showTitle ? AnyLabelStyle(.titleAndIcon) : AnyLabelStyle(.iconOnly))
+    }
+}
+
+/// Lets the toolbar switch between icons only and icons with titles.
+struct AnyLabelStyle: LabelStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: LabelStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
