@@ -70,7 +70,7 @@ A plugin never holds a password: Nessus gives it the accounts entered in the **s
   - *Scan web session (login form)*: the same HTTP credentials with the login page, form and fields filled in the policy; `http_login.nasl` signs in and the plugin sends the session cookie it stored (`/tmp/http/auth/<port>`).
   - *Plugin's own credentials*: the plugin declares a **Login :** and a **Password :** preference (`script_add_preference`, the password one masked) that you fill in the scan policy, among the plugin's settings once it is deployed; it sends them as HTTP Basic. Use it when the account is specific to this check.
 - **AI generation** follows the same rules: the model is told never to write an account in the plugin and is shown a web plugin that signs in.
-- **Testing**: `nasl -t <target>` runs the plugin alone, without the login plugins and without the policy, so a plugin that needs an account stops at its sign-in step. Check it in a real scan with the credentials set.
+- **Testing**: `nasl -t <target>` runs the plugin alone, without the login plugins and without the policy, so a plugin that needs an account stops at its sign-in step. NASLab recognises such plugins (SSH, Windows, web sign-in or plugin settings): a **Credentials required** badge appears next to the result, and the test output starts and ends with a warning that the result is not reliable. Check them in a real scan with the credentials set.
 
 ### Describe it freely (AI)
 

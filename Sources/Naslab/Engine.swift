@@ -212,3 +212,25 @@ final class CommandRunner: @unchecked Sendable {
         }
     }
 }
+
+/// What a plugin needs from a scan policy that `nasl -t` alone cannot give it.
+enum CredentialNeed {
+    /// The kinds of account the plugin reads, recognised by the plugins and KB items it relies on.
+    static func kinds(in source: String) -> [String] {
+        let checks: [(String, [String])] = [
+            (L("compte SSH"), ["ssh_get_info.nasl", "Host/local_checks_enabled", "ssh_open_connection"]),
+            (L("compte Windows"), ["smb_hotfixes.nasl", "smb_login.nasl", "SMB/Registry/Enumerated", "registry_hive_connect"]),
+            (L("compte web"), ["logins.nasl", "http_login.nasl", "\"http/login\"", "/tmp/http/auth/"]),
+            (L("réglages du plugin"), ["script_get_preference"])
+        ]
+        return checks.filter { check in check.1.contains { source.contains($0) } }.map { $0.0 }
+    }
+
+    /// The warning shown before and after a test, or nil when the plugin needs no account.
+    static func warning(for source: String) -> String? {
+        let found = kinds(in: source)
+        guard !found.isEmpty else { return nil }
+        return L("Ce plugin a besoin d'identifiants que seule une politique de scan fournit (%@). Le test lance nasl seul, sans eux : le plugin s'arrêtera probablement à l'étape de connexion, et un résultat vide ne prouve pas que la cible n'est pas concernée. Pour un résultat fiable, lancez-le dans un scan Nessus avec les identifiants renseignés.",
+                 found.joined(separator: ", "))
+    }
+}

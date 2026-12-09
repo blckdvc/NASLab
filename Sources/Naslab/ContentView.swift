@@ -310,6 +310,11 @@ struct OutputPanel: View {
                 case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.system(size: 12 * z))
                 case .idle: EmptyView()
                 }
+                if let warning = state.credentialWarning {
+                    Label(L("Identifiants requis"), systemImage: "exclamationmark.triangle.fill")
+                        .zfont(11).foregroundStyle(.orange)
+                        .help(warning)
+                }
                 Spacer()
                 Text("Cible").zfont(12).foregroundStyle(.secondary)
                 TextField(L("adresse IP ou nom de machine"), text: $state.target)
