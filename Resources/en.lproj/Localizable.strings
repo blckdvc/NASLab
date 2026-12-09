@@ -643,3 +643,13 @@
 "Lance une commande sur la machine et y lit le numéro de version." = "Runs a command on the host and reads the version number in its output.";
 "Cherche un programme parmi ceux installés et lit sa version." = "Looks for a program among the installed ones and reads its version.";
 "Nom du programme" = "Program name";
+
+/* Authentication of the web templates */
+"Connexion au site" = "Sign-in to the site";
+"le compte se saisit dans la politique de scan, jamais dans le plugin" = "the account is entered in the scan policy, never in the plugin";
+"Aucune" = "None";
+"Identifiants HTTP du scan (Basic)" = "Scan HTTP credentials (Basic)";
+"Session web du scan (formulaire)" = "Scan web session (login form)";
+"Identifiants propres au plugin" = "Plugin's own credentials";
+"Déclare un réglage du plugin, que l'on remplit dans la politique de scan. Le type « password » masque la saisie : c'est là que va un compte propre au plugin, jamais dans le code." = "Declares a setting of the plugin, filled in the scan policy. The “password” type hides what is typed: an account specific to the plugin goes there, never in the code.";
+"Lit la valeur saisie dans la politique de scan pour un réglage déclaré par script_add_preference." = "Reads the value entered in the scan policy for a setting declared with script_add_preference.";

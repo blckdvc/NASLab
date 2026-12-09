@@ -59,6 +59,19 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 ![NASLab — the new plugin assistant generating a version check from five answers](docs/screenshot-new-plugin.png)
 
+### Plugins that need to sign in
+
+A plugin never holds a password: Nessus gives it the accounts entered in the **scan policy**, and the plugin reads them while it runs.
+
+- **Linux / Unix and Windows generators** (and the package, command and Windows detections) use the scan's credentials: add an SSH account (Credentials › Host › SSH) or a Windows account (Credentials › Host › Windows) to the policy. The plugin depends on `ssh_get_info.nasl` or `smb_hotfixes.nasl`, which log in, and stops with "local checks not enabled" when no account worked.
+- **Web generators** (page text, outdated version, sensitive file, missing header, web version detection) have a **Sign-in to the site** choice:
+  - *None*: anonymous requests, as before.
+  - *Scan HTTP credentials (Basic)*: the login and password of Credentials › Plaintext Authentication › HTTP, read from the knowledge base (`http/login`, `http/password`, stored by `logins.nasl`) and sent as an HTTP Basic `Authorization` header.
+  - *Scan web session (login form)*: the same HTTP credentials with the login page, form and fields filled in the policy; `http_login.nasl` signs in and the plugin sends the session cookie it stored (`/tmp/http/auth/<port>`).
+  - *Plugin's own credentials*: the plugin declares a **Login :** and a **Password :** preference (`script_add_preference`, the password one masked) that you fill in the scan policy, among the plugin's settings once it is deployed; it sends them as HTTP Basic. Use it when the account is specific to this check.
+- **AI generation** follows the same rules: the model is told never to write an account in the plugin and is shown a web plugin that signs in.
+- **Testing**: `nasl -t <target>` runs the plugin alone, without the login plugins and without the policy, so a plugin that needs an account stops at its sign-in step. Check it in a real scan with the credentials set.
+
 ### Describe it freely (AI)
 
 When none of the 17 generators fits, choose **Describe it freely (AI)** at the top of the list and write what the plugin must check: where to look, what is expected, what must be reported.
@@ -247,6 +260,7 @@ Sets the version, builds, zips, generates the Sparkle appcast, tags, pushes and 
 - Audit files: the checks know the tags and the most common Unix and Windows types, from Tenable's compliance reference; other platforms (network devices, databases, cloud) are edited and structure-checked but their fields are not verified. The generated checks have not been run in a compliance scan. NASLab does not download audits from tenable.com.
 - Publishing to a console follows Tenable's API documentation but has not been run against a real Security Center or Vulnerability Management: the package format was checked with standard tools and the requests against a local stand-in server (`--console-selftest`) only, and the fields of the audit file request may need adjusting to your console version.
 - The CVE lookup relies on the NVD configurations: version ranges are compared as dotted numbers, conditions on the platform (for example "only on Windows") are ignored, and Linux distributions that backport fixes keep an old upstream version, which the plugin then reports. It has been checked in demo mode, not yet against the live NVD.
+- Plugins that sign in have not been run in a scan: the knowledge base names (`http/login`, `http/password`, `/tmp/http/auth/<port>`) come from public copies of `logins.nasl` and `http_login.nasl` and may differ in your Nessus version. They cannot be checked with **Test**, which runs `nasl` without the scan policy.
 - Remote use needs key-based SSH; password prompts are not supported.
 - Deployment is started by hand, one plugin at a time; all remote scanners share the same paths and sudo setting. Scanners managed by Tenable Security Center are better served by its own custom plugin upload.
 - Rebuilding the plugin database restarts Nessus and interrupts running scans.

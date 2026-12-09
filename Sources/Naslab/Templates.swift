@@ -170,7 +170,8 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             return [
                 TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
                 TemplateField(key: "text", label: L("Texte à chercher"), hint: L("tel qu'il apparaît dans la page"), fallback: "Example Vulnerable Banner"),
-                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true),
+                WebAuth.field
             ]
         case .httpVersion:
             return [
@@ -178,18 +179,21 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
                 TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
                 TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "Server: Example/([0-9.]+)"),
                 TemplateField(key: "fix", label: L("Version corrigée"), hint: L("toute version inférieure est signalée"), fallback: "2.0.0", short: true),
-                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true),
+                WebAuth.field
             ]
         case .httpExposed:
             return [
                 TemplateField(key: "paths", label: L("Chemins à tester"), hint: L("séparés par des virgules"), fallback: "/.git/config, /.env, /backup.zip"),
-                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true),
+                WebAuth.field
             ]
         case .httpHeader:
             return [
                 TemplateField(key: "header", label: L("En-tête attendu"), fallback: "Strict-Transport-Security"),
                 TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
-                TemplateField(key: "port", label: L("Port"), fallback: "443", short: true)
+                TemplateField(key: "port", label: L("Port"), fallback: "443", short: true),
+                WebAuth.field
             ]
         case .tcpBanner:
             return [
@@ -238,7 +242,8 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             return detectionFields("Example Server", "example:example_server") + [
                 TemplateField(key: "path", label: L("Page à demander"), fallback: "/"),
                 TemplateField(key: "regex", label: L("Motif qui capture la version"), hint: L("expression régulière, la version entre parenthèses"), fallback: "Server: Example/([0-9.]+)"),
-                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true)
+                TemplateField(key: "port", label: L("Port"), fallback: "80", short: true),
+                WebAuth.field
             ]
         case .detectBanner:
             return detectionFields("Example FTP Server", "example:example_ftp_server") + [
@@ -376,6 +381,8 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         var local = false
         var body = ""
         var attributes = ""
+        // Web templates may sign in to the site before asking for the page.
+        let auth = fields.contains { $0.key == "auth" } ? (WebAuth(rawValue: v("auth")) ?? .off) : .off
 
         // Detection templates: what they record and how they report it.
         let product = self.product(s)
@@ -403,7 +410,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         switch self {
         case .httpCheck:
             let p = port(v("port"), 80)
-            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            dependencies = auth.dependencies("http_version.nasl")
             requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
             \(includes)
@@ -411,10 +418,10 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
 
             # The web port found by Nessus, or \(p) if none was recorded.
             port = get_http_port(default:\(p));
-
+            \(auth.setup)
             # 1. Ask for the page.
             page = \(nq(v("path")));
-            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+            res = http_send_recv3(method:"GET", item:page, port:port\(auth.argument), exit_on_fail:TRUE);
 
             # 2. Look for the text in the body of the response (res[2]).
             text = \(nq(v("text")));
@@ -429,7 +436,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             """
         case .httpVersion:
             let p = port(v("port"), 80)
-            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            dependencies = auth.dependencies("http_version.nasl")
             requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
             \(includes)
@@ -437,10 +444,10 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
 
             app = \(nq(v("product")));
             port = get_http_port(default:\(p));
-
+            \(auth.setup)
             # 1. Ask for the page.
             page = \(nq(v("path")));
-            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+            res = http_send_recv3(method:"GET", item:page, port:port\(auth.argument), exit_on_fail:TRUE);
 
             # 2. Find the version in the headers (res[1]) or the body (res[2]).
             #    The parentheses of the pattern capture the version number.
@@ -465,14 +472,14 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .httpExposed:
             let p = port(v("port"), 80)
             let paths = list(v("paths")).map { $0.hasPrefix("/") ? $0 : "/" + $0 }
-            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            dependencies = auth.dependencies("http_version.nasl")
             requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
             \(includes)
             include("http.inc");
 
             port = get_http_port(default:\(p));
-
+            \(auth.setup)
             # 1. The paths that should not be reachable.
             paths = make_list(\(paths.map(nq).joined(separator: ", ")));
 
@@ -480,7 +487,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             found = '';
             foreach page (paths)
             {
-              res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:FALSE);
+              res = http_send_recv3(method:"GET", item:page, port:port\(auth.argument), exit_on_fail:FALSE);
               if (isnull(res)) continue;
               if (res[0] =~ "^HTTP/[0-9.]+ 200")
                 found += '  ' + build_url(port:port, qs:page) + '\\n';
@@ -497,17 +504,17 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
         case .httpHeader:
             let p = port(v("port"), 443)
             let header = v("header").filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            dependencies = auth.dependencies("http_version.nasl")
             requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
             \(includes)
             include("http.inc");
 
             port = get_http_port(default:\(p));
-
+            \(auth.setup)
             # 1. Ask for the page.
             page = \(nq(v("path")));
-            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+            res = http_send_recv3(method:"GET", item:page, port:port\(auth.argument), exit_on_fail:TRUE);
 
             # 2. Look for the header among the response headers (res[1]).
             header = \(nq(header));
@@ -737,7 +744,7 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
             """
         case .detectWeb:
             let p = port(v("port"), 80)
-            dependencies = "  script_dependencies(\"http_version.nasl\");\n"
+            dependencies = auth.dependencies("http_version.nasl")
             requirements = "  script_require_ports(\"Services/www\", \(p));\n"
             body = """
             \(includes)
@@ -745,10 +752,10 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
 
             \(detectionHead)
             port = get_http_port(default:\(p));
-
+            \(auth.setup)
             # 1. Ask for the page.
             page = \(nq(v("path")));
-            res = http_send_recv3(method:"GET", item:page, port:port, exit_on_fail:TRUE);
+            res = http_send_recv3(method:"GET", item:page, port:port\(auth.argument), exit_on_fail:TRUE);
 
             # 2. Find the version in the headers (res[1]) or the body (res[2]).
             #    The parentheses of the pattern capture the version number.
@@ -974,11 +981,105 @@ enum PluginTemplate: String, CaseIterable, Identifiable {
           script_family(english:"\(q(s.family, "Misc."))");
           script_copyright(english:"\(year) \(q(s.author, "Custom"))");
 
-        \(dependencies)\(requirements)
+        \(dependencies)\(requirements)\(auth.preferences)
           exit(0);
         }
 
         \(body)
         """
     }
+}
+
+/// How a web template signs in to the site before asking for the page.
+/// The plugin never holds a password itself: it reads the account from the scan policy.
+enum WebAuth: String {
+    case off = "none"
+    /// HTTP Basic with the HTTP credentials of the scan policy, which logins.nasl stores in the KB.
+    case basic
+    /// The session cookie that http_login.nasl gets with the login form set in the scan policy.
+    case form
+    /// A login and password declared by the plugin itself, filled in the plugin's preferences of the scan policy.
+    case preference
+
+    static let field = TemplateField(
+        key: "auth", label: L("Connexion au site"),
+        hint: L("le compte se saisit dans la politique de scan, jamais dans le plugin"),
+        options: [
+            ("none", L("Aucune")),
+            ("basic", L("Identifiants HTTP du scan (Basic)")),
+            ("form", L("Session web du scan (formulaire)")),
+            ("preference", L("Identifiants propres au plugin"))
+        ])
+
+    /// Names of the preferences declared by the plugin for `.preference`.
+    static let loginPreference = "Login :"
+    static let passwordPreference = "Password :"
+
+    /// The script_dependencies line, with the plugin that does the sign-in.
+    func dependencies(_ base: String) -> String {
+        var list = [base]
+        switch self {
+        case .basic: list.append("logins.nasl")
+        case .form: list.append("http_login.nasl")
+        case .off, .preference: break
+        }
+        return "  script_dependencies(" + list.map { "\"\($0)\"" }.joined(separator: ", ") + ");\n"
+    }
+
+    /// Lines of the description block that declare the plugin's own preferences.
+    var preferences: String {
+        guard self == .preference else { return "" }
+        return """
+          script_add_preference(name:"\(Self.loginPreference)", type:"entry", value:"");
+          script_add_preference(name:"\(Self.passwordPreference)", type:"password", value:"");
+
+        """
+    }
+
+    /// Code run once the port is known; it leaves the headers to send in `auth`.
+    var setup: String {
+        switch self {
+        case .off:
+            return ""
+        case .basic:
+            return """
+
+            # Sign in with the HTTP credentials of the scan policy (Credentials >
+            # Plaintext Authentication > HTTP), which logins.nasl stores in the KB.
+            user = get_kb_item("http/login");
+            pass = get_kb_item("http/password");
+            if (isnull(user) || isnull(pass))
+              exit(0, "No HTTP credentials are set in the scan policy.");
+            auth = make_array("Authorization", "Basic " + base64(str:user + ":" + pass));
+
+            """
+        case .form:
+            return """
+
+            # Reuse the session that http_login.nasl opened with the login form of the
+            # scan policy (Credentials > Plaintext Authentication > HTTP).
+            cookie = get_kb_item("/tmp/http/auth/" + port);
+            if (isnull(cookie))
+              exit(0, "The web login of the scan policy is not set or failed on port " + port + ".");
+            cookie = ereg_replace(pattern:"^Cookie: *", replace:"", string:chomp(cookie));
+            auth = make_array("Cookie", cookie);
+
+            """
+        case .preference:
+            return """
+
+            # Sign in with the account typed in the preferences of this plugin, in the
+            # scan policy (Plugins tab, or Assessment > preferences of this plugin).
+            user = script_get_preference("\(Self.loginPreference)");
+            pass = script_get_preference("\(Self.passwordPreference)");
+            if (!strlen(user))
+              exit(0, "Set the login in the preferences of this plugin in the scan policy.");
+            auth = make_array("Authorization", "Basic " + base64(str:user + ":" + pass));
+
+            """
+        }
+    }
+
+    /// The argument added to http_send_recv3 so that every request carries the sign-in.
+    var argument: String { self == .off ? "" : ", add_headers:auth" }
 }

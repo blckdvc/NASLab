@@ -82,11 +82,12 @@ enum AIGenerator {
         return m.isEmpty ? defaultModel : m
     }
 
-    /// The conventions the model must follow, with three plugins made by the rule-based generators as examples.
+    /// The conventions the model must follow, with four plugins made by the rule-based generators as examples.
     static var systemPrompt: String {
-        func example(_ t: PluginTemplate) -> String {
+        func example(_ t: PluginTemplate, auth: WebAuth = .off) -> String {
             var s = PluginSpec()
             s.template = t
+            s.values["auth"] = auth.rawValue
             s.name = "Example " + t.rawValue
             s.author = "Example"
             return t.render(s)
@@ -111,10 +112,17 @@ enum AIGenerator {
         - Leave with audit(AUDIT_..., ...) when the target is not concerned, as the examples do.
         - Only call functions that appear in the examples or that are NASL built-ins (get_kb_item, get_kb_list, \
         open_sock_tcp, send, recv, recv_line, close, preg, pregmatch, ereg_replace, split, keys, make_list, strlen, \
-        tolower, chomp, isnull, string, int, substr, max_index). Do not invent library functions.
+        tolower, chomp, isnull, string, int, substr, max_index, base64, script_get_preference). Do not invent library \
+        functions.
         - String literals: double quotes are raw; single quotes interpret \\n and need \\\\ for a backslash.
         - If the request cannot be checked without credentials, use the SSH or the Windows registry approach of the \
-        examples.
+        examples: the account comes from the credentials of the scan policy.
+        - Never write a login, password, token or API key in the plugin. When a web check must sign in, take the \
+        account from the scan policy, as example 4 does: either the HTTP credentials (get_kb_item("http/login") and \
+        get_kb_item("http/password"), with "logins.nasl" in script_dependencies), the session of the policy's web \
+        login form (get_kb_item("/tmp/http/auth/" + port), with "http_login.nasl" in script_dependencies), or the \
+        plugin's own preferences (script_add_preference in the description block, script_get_preference in the \
+        check). Send them with the add_headers argument of http_send_recv3.
 
         Example 1, a remote web check:
 
@@ -127,6 +135,10 @@ enum AIGenerator {
         Example 3, a credentialed Windows check:
 
         \(example(.windowsRegistry))
+
+        Example 4, a web check that signs in with an account set in the scan policy:
+
+        \(example(.httpCheck, auth: .preference))
         """
     }
 
