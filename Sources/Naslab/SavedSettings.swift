@@ -94,10 +94,13 @@ struct SavedSettings: Codable, Equatable {
     }
 
     /// For a plugin made before the settings were kept: the template whose generated code is closest to it.
+    /// The step comments count too: they tell apart templates whose code differs in one line (a file read with
+    /// `cat` or a command).
     static func guessTemplate(of source: String) -> PluginTemplate? {
         func lines(_ text: String) -> Set<String> {
             Set(text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.count > 3 && !$0.hasPrefix("script_") && !$0.hasPrefix("#") })
+                .filter { $0.count > 3 && !$0.hasPrefix("script_") && !$0.hasPrefix("# =") && !$0.hasPrefix("# >")
+                    && !$0.hasPrefix("# NASLab") })
         }
         let have = lines(source)
         var best: (PluginTemplate, Double)?
