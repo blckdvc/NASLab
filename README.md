@@ -68,6 +68,7 @@ When none of the 17 generators fits, choose **Describe it freely (AI)** at the t
 - The result goes through NASLab's checks before you see it; if they find errors, the model is asked once to correct them.
 - It needs your own Claude API key (created on platform.claude.com), entered in Settings and kept in the macOS keychain. Usage is billed to your account.
 - Always read a generated plugin before deploying it: the model can be wrong.
+- To start a plugin over, right-click it in the list (or use the **Plugin** menu) and choose **Regenerate with AI…**. The description it was generated from is kept as a comment at the top of the file and comes back prefilled, with its script ID, severity and family; for a plugin NASLab's AI did not write, its synopsis and description are used instead. The current version goes to the Trash, so it can be put back from the Finder.
 
 ![NASLab — describing a check freely for the AI generator](docs/screenshot-ai.png)
 

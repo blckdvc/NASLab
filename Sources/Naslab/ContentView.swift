@@ -102,6 +102,7 @@ struct ContentView: View {
                 case .newAudit: NewAuditSheet(append: false)
                 case .addCheck: NewAuditSheet(append: true)
                 case .publish: PublishSheet()
+                case .regenerate: NewPluginSheet(regenerating: state.regenerating)
                 }
             }
             .environmentObject(state)
@@ -164,6 +165,7 @@ struct Sidebar: View {
                     }
                     .padding(.vertical, 2 * z)
                     .tag(p.name)
+                    .contextMenu { rowMenu(p) }
                 }
             }
             .listStyle(.sidebar)
@@ -187,6 +189,24 @@ struct Sidebar: View {
             .padding(.vertical, 7 * z)
         }
         .background(.regularMaterial)
+    }
+
+    /// The right-click menu of a file of the list. It acts on that file, which becomes the selection.
+    @ViewBuilder
+    private func rowMenu(_ p: PluginFile) -> some View {
+        if p.kind == .nasl {
+            Button { state.regenerate(p.name) } label: {
+                Label("Régénérer avec l'IA…", systemImage: "sparkles")
+            }
+            .disabled(state.runState == .running)
+            Divider()
+        }
+        Button { state.select(p.name); state.revealSelected() } label: {
+            Label("Afficher dans le Finder", systemImage: "folder")
+        }
+        Button(role: .destructive) { state.select(p.name); state.confirmDelete = true } label: {
+            Label("Placer dans la corbeille…", systemImage: "trash")
+        }
     }
 }
 

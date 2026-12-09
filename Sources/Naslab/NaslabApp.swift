@@ -254,6 +254,8 @@ struct AppCommands: Commands {
             Button("Publier sur une console…") { state.sheet = .publish }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(state.selection == nil || state.runState == .running)
+            Button("Régénérer avec l'IA…") { if let name = state.selection { state.regenerate(name) } }
+                .disabled(state.selection == nil || state.runState == .running || state.isAudit)
             Divider()
             Button("Afficher dans le Finder") { state.revealSelected() }
                 .disabled(state.selection == nil)

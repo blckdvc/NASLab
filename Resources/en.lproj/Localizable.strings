@@ -645,3 +645,8 @@
 "Lance une commande sur la machine et y lit le numéro de version." = "Runs a command on the host and reads the version number in its output.";
 "Cherche un programme parmi ceux installés et lit sa version." = "Looks for a program among the installed ones and reads its version.";
 "Nom du programme" = "Program name";
+"Régénérer avec l'IA…" = "Regenerate with AI…";
+"Régénérer « %@ » avec l'IA" = "Regenerate “%@” with AI";
+"Régénérer" = "Regenerate";
+"Voici la description d'origine de ce plugin. Modifiez-la si besoin : la version actuelle sera placée dans la corbeille." = "This is the description this plugin was first generated from. Change it if needed: the current version will be moved to the Trash.";
+"Ce plugin n'a pas été écrit par l'IA de NASLab : la description ci-dessous reprend son synopsis et sa description. Précisez-la si besoin : la version actuelle sera placée dans la corbeille." = "This plugin was not written by NASLab's AI: the description below is taken from its synopsis and description. Refine it if needed: the current version will be moved to the Trash.";

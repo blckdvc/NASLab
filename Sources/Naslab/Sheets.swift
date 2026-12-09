@@ -3,6 +3,8 @@ import SwiftUI
 // MARK: New plugin
 
 struct NewPluginSheet: View {
+    /// The plugin to rewrite with the AI generator, or nil to create a new one.
+    var regenerating: String? = nil
     @EnvironmentObject var state: AppState
     @EnvironmentObject var zoom: Zoom
     @Environment(\.dismiss) private var dismiss
@@ -17,10 +19,12 @@ struct NewPluginSheet: View {
     @State private var hasKey = APIKeyStore.hasKey
     @State private var cveMode = false
     @StateObject private var cve = CVELookupModel()
+    /// For a regeneration: whether the description is the one the plugin was first generated from.
+    @State private var originalRequest = false
 
     private var idProblem: String? {
         if !Linter.customIDRange.contains(spec.scriptID) { return L("L'identifiant doit être compris entre 900001 et 999999.") }
-        if let p = state.plugins.first(where: { $0.scriptID == spec.scriptID }) {
+        if let p = state.plugins.first(where: { $0.scriptID == spec.scriptID && $0.name != regenerating }) {
             return L("Cet identifiant est déjà utilisé par « %@ ».", p.name)
         }
         return nil
@@ -34,28 +38,37 @@ struct NewPluginSheet: View {
         let z = zoom.factor
         let auto = spec.template.defaultTexts(spec)
         VStack(alignment: .leading, spacing: 0) {
-            Text("Nouveau plugin").zfont(17, weight: .semibold)
-                .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 12 * z)
+            Group {
+                if let regenerating {
+                    Text(L("Régénérer « %@ » avec l'IA", regenerating))
+                } else {
+                    Text("Nouveau plugin")
+                }
+            }
+            .zfont(17, weight: .semibold).lineLimit(1).truncationMode(.middle)
+            .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 12 * z)
             Divider()
             HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 5 * z) {
-                        Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
-                        aiRow.padding(.top, 4 * z)
-                        ForEach(TemplateGroup.allCases) { group in
-                            Text(group.title).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
-                                .textCase(.uppercase).padding(.top, 7 * z)
-                            ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
-                                templateRow(t)
+                if regenerating == nil {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 5 * z) {
+                            Text("1. Que doit vérifier le plugin ?").zfont(12, weight: .semibold).foregroundStyle(.secondary)
+                            aiRow.padding(.top, 4 * z)
+                            ForEach(TemplateGroup.allCases) { group in
+                                Text(group.title).zfont(10.5, weight: .semibold).foregroundStyle(.tertiary)
+                                    .textCase(.uppercase).padding(.top, 7 * z)
+                                ForEach(PluginTemplate.allCases.filter { $0.group == group }) { t in
+                                    templateRow(t)
+                                }
+                                if group == .inventory { cveRow }
                             }
-                            if group == .inventory { cveRow }
                         }
+                        .padding(16 * z)
                     }
-                    .padding(16 * z)
-                }
-                .frame(width: 330 * z)
+                    .frame(width: 330 * z)
 
-                Divider()
+                    Divider()
+                }
 
                 Group {
                     if aiMode { aiPane }
@@ -82,7 +95,7 @@ struct NewPluginSheet: View {
                 Spacer()
                 Button("Annuler") { aiTask?.cancel(); cve.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 if aiMode {
-                    Button("Générer avec l'IA") { generateWithAI() }
+                    Button(regenerating == nil ? L("Générer avec l'IA") : L("Régénérer")) { generateWithAI() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(aiBusy || !hasKey || idProblem != nil
                                   || aiText.trimmingCharacters(in: .whitespacesAndNewlines).count < 10)
@@ -108,6 +121,10 @@ struct NewPluginSheet: View {
             guard !didInit else { return }
             didInit = true
             spec.scriptID = state.nextFreeID
+            if let regenerating {
+                startRegeneration(regenerating)
+                return
+            }
             if Demo.enabled {
                 spec.author = "demo"
                 spec.template = .httpVersion
@@ -215,6 +232,14 @@ struct NewPluginSheet: View {
                 Text("Décrivez le contrôle avec vos mots, en français ou en anglais. Le plugin est écrit par un modèle d'IA, puis relu par les vérifications de NASLab.")
                     .zfont(12).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
+                if regenerating != nil {
+                    aiNotice(originalRequest ? "arrow.clockwise.circle.fill" : "info.circle.fill", .accentColor,
+                             originalRequest
+                             ? L("Voici la description d'origine de ce plugin. Modifiez-la si besoin : la version actuelle sera placée dans la corbeille.")
+                             : L("Ce plugin n'a pas été écrit par l'IA de NASLab : la description ci-dessous reprend son synopsis et sa description. Précisez-la si besoin : la version actuelle sera placée dans la corbeille.")) {
+                        EmptyView()
+                    }
+                }
                 Text("2. Ce que le plugin doit vérifier").zfont(12, weight: .semibold).foregroundStyle(.secondary).padding(.top, 4 * z)
                 TextEditor(text: $aiText)
                     .font(.system(size: 12.5 * z))
@@ -279,7 +304,10 @@ struct NewPluginSheet: View {
         request.risk = spec.risk
         request.family = spec.family
         request.author = spec.author
-        let used = state.usedIDs
+        // The plugin being rewritten keeps its identifier: it must not count as a duplicate.
+        let used = state.usedIDs.filter { $0.value != regenerating }
+        let description = aiText
+        let target = regenerating
         aiBusy = true
         aiError = nil
         aiTask = Task { @MainActor in
@@ -290,7 +318,12 @@ struct NewPluginSheet: View {
                 // The answer arrives outside any user event: closing the sheet with dismiss() while the main
                 // window changes under it can leave the window stuck behind an invisible sheet, with the
                 // menus and toolbar disabled. Close it through the app state, and add the plugin once it is gone.
-                state.closeSheet { state.createPlugin(aiSource: source, scriptID: request.scriptID) }
+                // The description is kept in the file, so that the plugin can be regenerated later.
+                let kept = AIRequestNote.embed(description, in: source)
+                state.closeSheet {
+                    if let target { state.replacePlugin(target, source: kept) }
+                    else { state.createPlugin(aiSource: kept, scriptID: request.scriptID) }
+                }
                 return
             } catch {
                 guard !Task.isCancelled else { return }
@@ -298,6 +331,18 @@ struct NewPluginSheet: View {
             }
             aiBusy = false
         }
+    }
+
+    /// Prefills the AI pane from the plugin being regenerated.
+    private func startRegeneration(_ name: String) {
+        aiMode = true
+        let source = state.source(of: name) ?? ""
+        let seed = RegenerationSeed(source: source)
+        aiText = seed.description
+        originalRequest = seed.isOriginal
+        if let id = state.plugins.first(where: { $0.name == name })?.scriptID { spec.scriptID = id }
+        if let risk = seed.risk { spec.risk = risk }
+        if let family = seed.family { spec.family = family }
     }
 
     private func templateRow(_ t: PluginTemplate) -> some View {
