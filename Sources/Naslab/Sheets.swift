@@ -102,10 +102,11 @@ struct NewPluginSheet: View {
                         }
                         .padding(16 * z)
                     }
-                    .onChange(of: origin) { _, id in
-                        guard let id else { return }
+                    .task(id: origin) {
+                        guard let id = origin else { return }
                         // Once the list is laid out: bring what the plugin was made with into view.
-                        DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        withAnimation { proxy.scrollTo(id, anchor: .center) }
                     }
                     }
                     .frame(width: 330 * z)
